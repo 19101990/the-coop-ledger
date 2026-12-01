@@ -14,7 +14,7 @@ You don't need an account. Visitors get their own demo farm and can log eggs, re
   <img src="./docs/screenshots/backup.png" width="19%" alt="Menu: backup of all records with a count per table" />
 </p>
 
-<sub>The live app, in use at the Brandeshof. Names and email address are blurred.</sub>
+<sub>The live app, in use at the farm. Names and email address are blurred.</sub>
 
 ## What you can do in the demo
 
