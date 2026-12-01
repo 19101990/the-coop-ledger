@@ -44,7 +44,7 @@ export default function ExportData() {
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-sm font-medium">Backup</span>
-          <span className="text-xs text-muted">All records in one file. Contains customer names, so keep it private.</span>
+          <span className="text-xs text-muted">All records in one file.</span>
         </div>
         <button
           type="button"
