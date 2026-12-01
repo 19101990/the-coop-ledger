@@ -12,6 +12,7 @@ import { Button, Card, Chevron, EmptyState, Section } from '../components/ui';
 import { rowDivider } from '../components/uiStyles';
 import { formatWeekdayDate } from '../utils/format';
 import { errorMessage } from '../utils/errors';
+import { requireChanged } from '../utils/changedRows';
 import { EGG_SWATCHES, EGG_VARIETIES, eggVarietyLabel, logTotal } from '../utils/eggs';
 
 const boxes = (n: number) => (n === 1 ? 'box' : 'boxes');
@@ -142,12 +143,14 @@ export default function DailyLog({ onAdd, onEdit }: DailyLogProps) {
     }
 
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('daily_log')
         .delete()
-        .eq('id', id);
+        .eq('id', id)
+        .select('id');
 
       if (error) throw error;
+      requireChanged(data);
 
       triggerDemoToast('Daily log deleted');
       notifyDataChanged();

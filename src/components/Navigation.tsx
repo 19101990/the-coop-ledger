@@ -1,9 +1,9 @@
 import type { Tab } from '../types/types';
 import { useState } from 'react';
 import { useDemo } from '../context/DemoContext';
-import { supabase } from '../supabaseClient';
 import { demoStore } from '../demo/demoStore';
 import Sheet from './Sheet';
+import SignInForm from './SignInForm';
 import { Chevron } from './ui';
 import { TAB_TITLES, NAV_LABELS, BOTTOM_TABS_LEFT, BOTTOM_TABS_RIGHT, MENU_TABS } from './navigationConfig';
 
@@ -41,7 +41,8 @@ function MonthSwitcher({ label, onPrev, onNext, nextDisabled }: MonthSwitcherPro
 
 /** Demo / Admin badge, shown in the menu's Data section. */
 function ModeBadge() {
-  const { isDemo } = useDemo();
+  const { isDemo, authReady } = useDemo();
+  if (!authReady) return null;
   return (
     <span
       className={`rounded-md px-2 py-1 font-mono text-[10px] leading-none font-medium tracking-[.1em] uppercase ${
@@ -135,25 +136,16 @@ interface MoreMenuProps {
 
 function AccountSection() {
   // Mode is derived from the Supabase session in DemoContext; signing in/out updates it automatically.
-  const { isDemo, user } = useDemo();
+  const { isDemo, authReady, user, signOut } = useDemo();
   const [showLogin, setShowLogin] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
-
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-
-    if (error) {
-      setErrorMsg('Invalid credentials.');
-    } else {
-      setShowLogin(false);
-      setEmail('');
-      setPassword('');
-    }
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    setSignOutError(null);
+    setSignOutError(await signOut());
+    setSigningOut(false);
   };
 
   const handleResetDemo = () => {
@@ -163,9 +155,6 @@ function AccountSection() {
     window.location.reload();
   };
 
-  const inputClass =
-    'h-11 w-full rounded-lg border border-edge bg-surface px-3 text-[15px] text-ink outline-none focus:border-ink';
-
   return (
     <div className="flex flex-col gap-2.5">
       <span className="text-xs text-muted">Data</span>
@@ -174,37 +163,28 @@ function AccountSection() {
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="flex items-center gap-2 text-sm font-medium">
               <ModeBadge />
-              {isDemo ? 'Demo sandbox' : 'Live database'}
+              {!authReady ? 'Checking sign-in…' : isDemo ? 'Demo sandbox' : 'Live database'}
             </span>
             {/* Wrap rather than cut off; overflow-wrap:anywhere also breaks long email addresses. */}
             <span className="text-xs text-muted [overflow-wrap:anywhere]">
-              {isDemo ? 'Sample data only — nothing is saved to the farm records.' : `Signed in as ${user?.email ?? 'admin'}`}
+              {!authReady ? '' : isDemo ? 'Sample data only — nothing is saved to the farm records.' : `Signed in as ${user?.email ?? 'admin'}`}
             </span>
           </div>
-          {!showLogin && (
+          {authReady && !(showLogin && isDemo) && (
             <button
-              onClick={() => (isDemo ? setShowLogin(true) : supabase.auth.signOut())}
-              className="shrink-0 cursor-pointer text-[13px] font-medium underline underline-offset-[3px]"
+              onClick={() => (isDemo ? setShowLogin(true) : handleSignOut())}
+              disabled={signingOut}
+              className="shrink-0 cursor-pointer text-[13px] font-medium underline underline-offset-[3px] disabled:opacity-50"
             >
-              {isDemo ? 'Sign in' : 'Sign out'}
+              {isDemo ? 'Sign in' : signingOut ? 'Signing out…' : 'Sign out'}
             </button>
           )}
         </div>
 
+        {signOutError && !isDemo && <p role="alert" className="m-0 text-xs text-expense">{signOutError}</p>}
+
         {showLogin && isDemo && (
-          <form onSubmit={handleLogin} className="flex flex-col gap-2">
-            {errorMsg && <p className="m-0 text-xs text-expense">{errorMsg}</p>}
-            <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} required />
-            <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} required />
-            <div className="flex gap-2 pt-1">
-              <button type="button" onClick={() => setShowLogin(false)} className="h-11 flex-1 cursor-pointer rounded-lg text-sm text-muted hover:bg-subtle">
-                Cancel
-              </button>
-              <button type="submit" className="h-11 flex-1 cursor-pointer rounded-lg bg-ink text-sm font-medium text-app active:bg-ink-pressed">
-                Sign in
-              </button>
-            </div>
-          </form>
+          <SignInForm cancelLabel="Cancel" onCancel={() => setShowLogin(false)} onSignedIn={() => setShowLogin(false)} />
         )}
 
         {isDemo && !showLogin && (

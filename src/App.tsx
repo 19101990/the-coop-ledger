@@ -3,6 +3,7 @@ import { Header, BottomNav, MoreMenu } from './components/Navigation';
 import { SWIPE_TABS, TAB_TITLES } from './components/navigationConfig';
 import { useHorizontalSwipe } from './hooks/useHorizontalSwipe';
 import DailyLogSheet from './components/DailyLogSheet';
+import SessionGate from './components/SessionGate';
 import Overview from './pages/Overview';
 import LoadingSpinner from './components/LoadingSpinner';
 
@@ -26,15 +27,31 @@ interface LogSheetState {
   editing: DBLogEntry | null;
   /** Changes on every opening so the form starts fresh. */
   key: number;
+  /** Who it was opened by: an entry opened in the demo must not be saved to the live data, or the other way round. */
+  owner: string;
 }
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [month, setMonth] = useState<YearMonth>(currentYearMonth);
-  const [logSheet, setLogSheet] = useState<LogSheetState>({ open: false, editing: null, key: 0 });
-  const { isDemo, authReady } = useDemo();
+  const [logSheet, setLogSheet] = useState<LogSheetState>({ open: false, editing: null, key: 0, owner: '' });
+  const { isDemo, isLive, authReady, sessionLost, user } = useDemo();
   const { notifyDataChanged } = useRefresh();
+
+  // Stays the same while a lost session is covered, so signing in again keeps what was typed.
+  const owner = isDemo ? 'demo' : `live-${user?.id ?? 'unknown'}`;
+  const logSheetOpen = logSheet.open && logSheet.owner === owner;
+
+  // Reload after signing in again: anything loaded while the session was lost has failed.
+  const wasLost = useRef(false);
+  useEffect(() => {
+    if (sessionLost) wasLost.current = true;
+    else if (isLive && wasLost.current) {
+      wasLost.current = false;
+      notifyDataChanged();
+    }
+  }, [sessionLost, isLive, notifyDataChanged]);
 
   // Set only by a swipe, so tapping the bottom bar switches screens without animation.
   const [slideFrom, setSlideFrom] = useState<'left' | 'right' | null>(null);
@@ -111,14 +128,18 @@ function AppContent() {
   });
 
   const openLogSheet = (editing: DBLogEntry | null = null) =>
-    setLogSheet((s) => ({ open: true, editing, key: s.key + 1 }));
+    setLogSheet((s) => ({ open: true, editing, key: s.key + 1, owner }));
   const closeLogSheet = useCallback(() => setLogSheet((s) => ({ ...s, open: false })), []);
   const closeMenu = useCallback(() => setIsMenuOpen(false), []);
 
   const atCurrentMonth = isSameMonth(month, currentYearMonth());
 
   return (
-    <div className="relative mx-auto flex min-h-screen max-w-[440px] flex-col bg-app pb-24 shadow-[0_0_0_1px_var(--color-edge)]">
+    // inert: nothing underneath can be reached while SessionGate covers the app.
+    <div
+      inert={sessionLost !== null}
+      className="relative mx-auto flex min-h-screen max-w-[440px] flex-col bg-app pb-24 shadow-[0_0_0_1px_var(--color-edge)]"
+    >
       <Header
         title={TAB_TITLES[activeTab]}
         onOpenMenu={() => setIsMenuOpen(true)}
@@ -138,7 +159,7 @@ function AppContent() {
           everything when the mode changes so live data never lingers after sign-out. */}
       {/* Keys must be unique among siblings (main vs. the sheet below), otherwise React can
           leave the old page in the DOM — that showed stale demo data on every tab after login. */}
-      <main key={`page-${isDemo ? 'demo' : 'live'}`} className="flex-1 overflow-x-clip p-5" {...swipeHandlers}>
+      <main key={`page-${owner}`} className="flex-1 overflow-x-clip p-5" {...swipeHandlers}>
         {/* flex-1: fills down to the bottom bar, so short pages can be swiped on their empty space too. */}
         {!authReady ? (
           <LoadingSpinner message="Loading..." size="md" />
@@ -180,9 +201,9 @@ function AppContent() {
 
       {authReady && (
         <DailyLogSheet
-          key={`log-sheet-${isDemo ? 'demo' : 'live'}-${logSheet.key}`}
-          open={logSheet.open}
-          editingLog={logSheet.editing}
+          key={`log-sheet-${owner}-${logSheet.key}`}
+          open={logSheetOpen}
+          editingLog={logSheetOpen ? logSheet.editing : null}
           onClose={closeLogSheet}
           onSaved={() => {
             closeLogSheet();
@@ -201,6 +222,7 @@ function App() {
     <DemoProvider>
       <RefreshProvider>
         <AppContent />
+        <SessionGate />
       </RefreshProvider>
     </DemoProvider>
   );

@@ -10,6 +10,7 @@ import { Card, PrimaryButton } from './ui';
 import { EGG_SWATCHES, EGG_VARIETIES, countsFromLog, countsTotal, eggVarietyLabel, emptyEggCounts } from '../utils/eggs';
 import { todayLocal } from '../utils/format';
 import { errorMessage } from '../utils/errors';
+import { requireChanged } from '../utils/changedRows';
 
 interface DailyLogSheetProps {
   open: boolean;
@@ -84,8 +85,9 @@ export default function DailyLogSheet({ open, editingLog, onClose, onSaved }: Da
 
       // 🟢 LIVE MODE
       if (editingLog) {
-        const { error } = await supabase.from('daily_log').update(logFields).eq('id', editingLog.id);
+        const { data, error } = await supabase.from('daily_log').update(logFields).eq('id', editingLog.id).select('id');
         if (error) throw error;
+        requireChanged(data);
         triggerDemoToast('Daily log updated');
       } else {
         const { data: pantryData, error: pantryError } = await supabase
