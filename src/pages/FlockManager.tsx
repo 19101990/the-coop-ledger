@@ -35,6 +35,8 @@ export default function FlockManager() {
   const [bandNumber, setBandNumber] = useState('');
   const [name, setName] = useState('');
   const [notes, setNotes] = useState('');
+  // A bird is being saved or archived; blocks a second tap until it's done.
+  const [saving, setSaving] = useState(false);
 
   // Archiving State
   const [archivingId, setArchivingId] = useState<number | string | null>(null);
@@ -128,6 +130,7 @@ export default function FlockManager() {
   };
 
   const handleSaveBird = async () => {
+    if (saving) return;
     if (!breed) {
       alert("Please select a breed.");
       return;
@@ -161,6 +164,7 @@ export default function FlockManager() {
       return;
     }
 
+    setSaving(true);
     try {
       if (editingId) {
         const { error } = await supabase.from('flock_members').update(payload).eq('id', editingId);
@@ -177,10 +181,13 @@ export default function FlockManager() {
       resetForm();
     } catch (err) {
       alert(`Save Failed: ${errorMessage(err)}`);
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleArchiveBird = async () => {
+    if (saving) return;
     if (!archiveReason) {
       alert("Please provide a reason for archiving.");
       return;
@@ -204,6 +211,7 @@ export default function FlockManager() {
       return;
     }
 
+    setSaving(true);
     try {
       const { error } = await supabase.from('flock_members').update(payload).eq('id', archivingId);
       if (error) throw error;
@@ -214,6 +222,8 @@ export default function FlockManager() {
       setArchiveReason('');
     } catch (err) {
       alert(`Archive Failed: ${errorMessage(err)}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -329,7 +339,9 @@ export default function FlockManager() {
             <textarea rows={2} placeholder="Medical or background notes…" value={notes} onChange={(e) => setNotes(e.target.value)} className={textareaClass} />
           </Field>
 
-          <PrimaryButton onClick={handleSaveBird}>{editingId ? 'Update bird' : 'Save to flock'}</PrimaryButton>
+          <PrimaryButton onClick={handleSaveBird} disabled={saving}>
+            {saving ? 'Saving…' : editingId ? 'Update bird' : 'Save to flock'}
+          </PrimaryButton>
         </div>
       </Section>
 

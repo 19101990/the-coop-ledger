@@ -5,6 +5,7 @@ import Sheet from './Sheet';
 import DateSelector from './DateSelector';
 import { Button, Field, PrimaryButton, Segmented, Select } from './ui';
 import { formatEUR } from '../utils/format';
+import { errorMessage } from '../utils/errors';
 import { deleteSale, updateSale, type SaleChangeResult } from '../data/saleEffects';
 
 const PRICE_PER_EGG = 0.5;
@@ -55,7 +56,7 @@ export default function EditSaleSheet({ sale, customers, onClose, onChanged }: E
       report(result, isDemo ? 'Demo: sale updated in the sandbox' : 'Sale updated');
     } catch (err) {
       console.error('Failed to update sale:', err);
-      alert(`Saving failed: ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Saving failed: ${errorMessage(err)}`);
     } finally {
       setBusy(false);
     }
@@ -69,7 +70,7 @@ export default function EditSaleSheet({ sale, customers, onClose, onChanged }: E
       report(result, isDemo ? 'Demo: sale deleted from the sandbox' : 'Sale deleted');
     } catch (err) {
       console.error('Failed to delete sale:', err);
-      alert(`Deletion failed: ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Deletion failed: ${errorMessage(err)}`);
     } finally {
       setBusy(false);
     }

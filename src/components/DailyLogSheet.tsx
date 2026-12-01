@@ -9,6 +9,7 @@ import CounterControl from './CounterControl';
 import { Card, PrimaryButton } from './ui';
 import { EGG_SWATCHES, EGG_VARIETIES, countsFromLog, countsTotal, eggVarietyLabel, emptyEggCounts } from '../utils/eggs';
 import { todayLocal } from '../utils/format';
+import { errorMessage } from '../utils/errors';
 
 interface DailyLogSheetProps {
   open: boolean;
@@ -105,13 +106,20 @@ export default function DailyLogSheet({ open, editingLog, onClose, onSaved }: Da
             loose_eggs: (pantryData?.loose_eggs || 0) + netLooseChange,
           },
         ]);
-        if (updatePantryError) throw updatePantryError;
-        triggerDemoToast('Daily log and pantry saved');
+        if (updatePantryError) {
+          // The log itself is saved, so close the form: saving again would count the eggs twice.
+          console.error('Daily log saved, but the pantry update failed:', updatePantryError);
+          alert(
+            `The daily log was saved, but the pantry could not be updated: ${errorMessage(updatePantryError)}\n\nPlease don't save the log again. Check the pantry counts and correct them with Adjust on the Overview.`
+          );
+        } else {
+          triggerDemoToast('Daily log and pantry saved');
+        }
       }
       onSaved();
     } catch (err) {
       console.error('Unexpected tracking error:', err);
-      alert(`Saving failed: ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Saving failed: ${errorMessage(err)}`);
     } finally {
       setSaving(false);
     }

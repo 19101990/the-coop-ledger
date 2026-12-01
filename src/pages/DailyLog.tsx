@@ -10,6 +10,7 @@ import EggsSummary from '../components/EggsSummary';
 import { Button, Card, Chevron, EmptyState, Section } from '../components/ui';
 import { rowDivider } from '../components/uiStyles';
 import { formatWeekdayDate } from '../utils/format';
+import { errorMessage } from '../utils/errors';
 import { EGG_SWATCHES, EGG_VARIETIES, eggVarietyLabel, logTotal } from '../utils/eggs';
 
 const boxes = (n: number) => (n === 1 ? 'box' : 'boxes');
@@ -136,7 +137,7 @@ export default function DailyLog({ onAdd, onEdit }: DailyLogProps) {
       notifyDataChanged();
     } catch (err) {
       console.error('Unexpected deletion error:', err);
-      alert(`Deletion failed: ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Deletion failed: ${errorMessage(err)}`);
     }
   };
 

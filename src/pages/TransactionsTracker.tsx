@@ -11,6 +11,7 @@ import Sheet from '../components/Sheet';
 import { Button, Card, EmptyState, Field, PrimaryButton, Section, Segmented, Select } from '../components/ui';
 import { inputClass, inputOnPageClass } from '../components/uiStyles';
 import { formatEUR, formatFullDate, todayLocal } from '../utils/format';
+import { errorMessage } from '../utils/errors';
 import { compareNewestFirst, signedAmount } from '../utils/transactions';
 import TransactionRow from '../components/TransactionRow';
 import NetResultCard from '../components/NetResultCard';
@@ -202,7 +203,7 @@ export default function TransactionsTracker() {
       notifyDataChanged();
     } catch (err) {
       console.error("Error saving tx:", err);
-      alert(`Saving failed: ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Saving failed: ${errorMessage(err)}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -226,7 +227,7 @@ export default function TransactionsTracker() {
       closeDetails();
       notifyDataChanged();
     } catch (err) {
-      alert(`Deletion failed: ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Deletion failed: ${errorMessage(err)}`);
     }
   };
 
@@ -475,7 +476,7 @@ function EditTransactionForm({
       onSaved();
     } catch (err) {
       console.error('Failed to update transaction:', err);
-      alert(`Saving failed: ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Saving failed: ${errorMessage(err)}`);
     } finally {
       setSaving(false);
     }
