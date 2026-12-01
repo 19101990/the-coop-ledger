@@ -4,6 +4,7 @@ import { useDemo } from '../context/DemoContext';
 import { demoStore } from '../demo/demoStore';
 import Sheet from './Sheet';
 import SignInForm from './SignInForm';
+import ExportData from './ExportData';
 import { Chevron } from './ui';
 import { TAB_TITLES, NAV_LABELS, BOTTOM_TABS_LEFT, BOTTOM_TABS_RIGHT, MENU_TABS } from './navigationConfig';
 
@@ -136,7 +137,7 @@ interface MoreMenuProps {
 
 function AccountSection() {
   // Mode is derived from the Supabase session in DemoContext; signing in/out updates it automatically.
-  const { isDemo, authReady, user, signOut } = useDemo();
+  const { isDemo, isLive, authReady, user, signOut } = useDemo();
   const [showLogin, setShowLogin] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -182,6 +183,8 @@ function AccountSection() {
         </div>
 
         {signOutError && !isDemo && <p role="alert" className="m-0 text-xs text-expense">{signOutError}</p>}
+
+        {isLive && <ExportData />}
 
         {showLogin && isDemo && (
           <SignInForm cancelLabel="Cancel" onCancel={() => setShowLogin(false)} onSignedIn={() => setShowLogin(false)} />
