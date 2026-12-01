@@ -5,6 +5,7 @@
  */
 import { supabase } from '../supabaseClient';
 import { demoStore } from '../demo/demoStore';
+import { requireChanged } from '../utils/changedRows';
 import type { SaleEntry } from '../types/types';
 
 export const EGG_SALES_CATEGORY = 'Egg Sales';
@@ -158,8 +159,9 @@ export async function updateSale(isDemo: boolean, old: SaleEntry, next: SaleInpu
   if (isDemo) {
     demoStore.updateSale(id, saleFields);
   } else {
-    const { error } = await supabase.from('sales').update(saleFields).eq('id', id);
+    const { data, error } = await supabase.from('sales').update(saleFields).eq('id', id).select('id');
     if (error) throw error;
+    requireChanged(data);
   }
 
   // 2. Pantry: take out (or put back) the difference in eggs
@@ -172,14 +174,16 @@ export async function updateSale(isDemo: boolean, old: SaleEntry, next: SaleInpu
   } else if (hadIncome && incomeId !== null && needsIncome) {
     if (isDemo) demoStore.updateTransaction(incomeId, incomeFields);
     else {
-      const { error } = await supabase.from('transactions').update(incomeFields).eq('id', incomeId);
+      const { data, error } = await supabase.from('transactions').update(incomeFields).eq('id', incomeId).select('id');
       if (error) throw error;
+      ledgerSynced = data.length > 0;
     }
   } else if (hadIncome && incomeId !== null && !needsIncome) {
     if (isDemo) demoStore.deleteTransaction(incomeId);
     else {
-      const { error } = await supabase.from('transactions').delete().eq('id', incomeId);
+      const { data, error } = await supabase.from('transactions').delete().eq('id', incomeId).select('id');
       if (error) throw error;
+      ledgerSynced = data.length > 0;
     }
   } else if (!hadIncome && needsIncome) {
     if (isDemo) demoStore.addTransaction(incomeFields);
@@ -199,20 +203,23 @@ export async function deleteSale(isDemo: boolean, sale: SaleEntry): Promise<Sale
   if (isDemo) {
     demoStore.deleteSale(id);
   } else {
-    const { error } = await supabase.from('sales').delete().eq('id', id);
+    const { data, error } = await supabase.from('sales').delete().eq('id', id).select('id');
     if (error) throw error;
+    requireChanged(data);
   }
 
   // Put the eggs back.
   await adjustPantryForSale(isDemo, -sale.amountBoxes);
 
+  let ledgerSynced = !hasIncome(sale.status, sale.price) || incomeId !== null;
   if (incomeId !== null) {
     if (isDemo) demoStore.deleteTransaction(incomeId);
     else {
-      const { error } = await supabase.from('transactions').delete().eq('id', incomeId);
+      const { data, error } = await supabase.from('transactions').delete().eq('id', incomeId).select('id');
       if (error) throw error;
+      ledgerSynced = data.length > 0;
     }
   }
 
-  return { ledgerSynced: !hasIncome(sale.status, sale.price) || incomeId !== null };
+  return { ledgerSynced };
 }

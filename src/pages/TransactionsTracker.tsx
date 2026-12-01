@@ -13,6 +13,7 @@ import { Button, Card, Field, PrimaryButton, Section, Segmented, Select } from '
 import { inputClass, inputOnPageClass } from '../components/uiStyles';
 import { formatEUR, formatFullDate, todayLocal } from '../utils/format';
 import { errorMessage } from '../utils/errors';
+import { requireChanged } from '../utils/changedRows';
 import { compareNewestFirst, signedAmount } from '../utils/transactions';
 import TransactionRow from '../components/TransactionRow';
 import NetResultCard from '../components/NetResultCard';
@@ -231,8 +232,9 @@ export default function TransactionsTracker() {
     }
 
     try {
-      const { error } = await supabase.from('transactions').delete().eq('id', id);
+      const { data, error } = await supabase.from('transactions').delete().eq('id', id).select('id');
       if (error) throw error;
+      requireChanged(data);
       triggerDemoToast('Transaction deleted');
       closeDetails();
       notifyDataChanged();
@@ -484,8 +486,9 @@ function EditTransactionForm({
         demoStore.updateTransaction(tx.id, fields);
         triggerDemoToast('Demo: entry updated in the sandbox');
       } else {
-        const { error } = await supabase.from('transactions').update(fields).eq('id', tx.id);
+        const { data, error } = await supabase.from('transactions').update(fields).eq('id', tx.id).select('id');
         if (error) throw error;
+        requireChanged(data);
         triggerDemoToast('Entry updated');
       }
       onSaved();

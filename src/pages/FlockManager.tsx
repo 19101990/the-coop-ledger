@@ -12,6 +12,7 @@ import { Card, Chevron, EmptyState, Field, PrimaryButton, Section, Segmented, Se
 import { inputClass, rowDivider, textareaClass } from '../components/uiStyles';
 import { todayLocal } from '../utils/format';
 import { errorMessage } from '../utils/errors';
+import { requireChanged } from '../utils/changedRows';
 
 export default function FlockManager() {
   const getTodayString = todayLocal;
@@ -177,8 +178,9 @@ export default function FlockManager() {
     setSaving(true);
     try {
       if (editingId) {
-        const { error } = await supabase.from('flock_members').update(payload).eq('id', editingId);
+        const { data, error } = await supabase.from('flock_members').update(payload).eq('id', editingId).select('id');
         if (error) throw error;
+        requireChanged(data);
         triggerDemoToast('Live Mode: Bird updated! 🐓');
       } else {
         const { error } = await supabase.from('flock_members').insert([payload]);
@@ -222,8 +224,9 @@ export default function FlockManager() {
 
     setSaving(true);
     try {
-      const { error } = await supabase.from('flock_members').update(payload).eq('id', archivingId);
+      const { data, error } = await supabase.from('flock_members').update(payload).eq('id', archivingId).select('id');
       if (error) throw error;
+      requireChanged(data);
       triggerDemoToast('Live Mode: Bird archived. 🗄️');
       setArchivingId(null);
       setArchiveReason('');
