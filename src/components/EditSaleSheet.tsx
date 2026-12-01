@@ -8,7 +8,7 @@ import { Button, Field, PrimaryButton, Segmented, Select } from './ui';
 import { formatEUR, todayLocal } from '../utils/format';
 import { errorMessage } from '../utils/errors';
 import { parseMoney, toMoneyInput } from '../utils/money';
-import { deleteSale, updateSale, type SaleChangeResult } from '../data/saleEffects';
+import { deleteSale, loadSaleStock, oversellWarning, updateSale, type SaleChangeResult } from '../data/saleEffects';
 
 const PRICE_PER_EGG = 0.5;
 
@@ -55,6 +55,12 @@ export default function EditSaleSheet({ sale, customers, onClose, onChanged }: E
     if (eggCount <= 0 || !customer || priceValue === null || busy) return;
     setBusy(true);
     try {
+      // Only the extra eggs come out of the pantry; the others were taken when the sale was recorded.
+      const extraEggs = eggCount - sale.amountBoxes;
+      if (extraEggs > 0) {
+        const warning = oversellWarning(await loadSaleStock(isDemo), extraEggs);
+        if (warning && !window.confirm(warning)) return;
+      }
       const result = await updateSale(isDemo, sale, { customerName: customer, eggs: eggCount, price: priceValue, status, date });
       report(result, isDemo ? 'Demo: sale updated in the sandbox' : 'Sale updated');
     } catch (err) {

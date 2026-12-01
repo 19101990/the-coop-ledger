@@ -51,6 +51,31 @@ export const returnToPantry = (pantry: SaleStock, eggs: number) => ({
   newLoose: pantry.loose_eggs + (eggs % 10),
 });
 
+/**
+ * Question to ask before a sale takes more eggs than the pantry has, or null if there are enough.
+ * Only a warning: the counts are sometimes off, so the sale itself can still be right.
+ */
+export const oversellWarning = (pantry: SaleStock, eggsTaken: number): string | null => {
+  // Personal boxes aren't for sale. Loose eggs can be below zero when more was packed than logged.
+  const inStock = Math.max(0, pantry.boxes_for_sale * 10 + pantry.loose_eggs);
+  if (eggsTaken <= inStock) return null;
+  const eggs = (n: number) => `${n} ${n === 1 ? 'egg' : 'eggs'}`;
+  return `The pantry has ${inStock === 0 ? 'no eggs' : eggs(inStock)} for sale, but this takes ${eggs(eggsTaken)}. The pantry ${inStock === 0 ? 'stays at' : 'will go to'} 0.\n\nSave anyway?`;
+};
+
+/** Current eggs for sale. Throws if they can't be read. */
+export async function loadSaleStock(isDemo: boolean): Promise<SaleStock> {
+  if (isDemo) return demoStore.getPantry();
+  const { data, error } = await supabase
+    .from('pantry_inventory')
+    .select('boxes_for_sale, loose_eggs')
+    .order('last_updated', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return { boxes_for_sale: data?.boxes_for_sale || 0, loose_eggs: data?.loose_eggs || 0 };
+}
+
 /** Change pantry stock by a sale's egg difference: positive takes eggs out, negative puts them back. */
 export async function adjustPantryForSale(isDemo: boolean, eggsTakenDelta: number): Promise<void> {
   if (eggsTakenDelta === 0) return;
