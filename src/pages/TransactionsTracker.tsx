@@ -4,6 +4,7 @@ import { useDemo } from '../context/DemoContext';
 import { useRefresh } from '../context/RefreshContext';
 import { demoStore } from '../demo/demoStore';
 import DateSelector from '../components/DateSelector';
+import MoneyInput from '../components/MoneyInput';
 import LoadingSpinner from '../components/LoadingSpinner';
 import LoadFailed from '../components/LoadFailed';
 import type { TransactionCategory, TransactionEntry } from '../types/types';
@@ -11,8 +12,10 @@ import PageContainer from '../components/PageContainer';
 import Sheet from '../components/Sheet';
 import { Button, Card, Field, PrimaryButton, Section, Segmented, Select } from '../components/ui';
 import { inputClass, inputOnPageClass } from '../components/uiStyles';
-import { formatEUR, formatFullDate, todayLocal } from '../utils/format';
+import { formatEUR, formatFullDate } from '../utils/format';
 import { errorMessage } from '../utils/errors';
+import { parseMoney, toMoneyInput } from '../utils/money';
+import { useFormDate } from '../hooks/useToday';
 import { requireChanged } from '../utils/changedRows';
 import { compareNewestFirst, signedAmount } from '../utils/transactions';
 import TransactionRow from '../components/TransactionRow';
@@ -52,16 +55,14 @@ const timeframeStart = (tf: Timeframe): string | null => {
 };
 
 export default function TransactionsTracker() {
-  const getTodayString = todayLocal;
-
   const { isDemo, triggerDemoToast } = useDemo();
 
   // Add form
-  const [transactionDate, setTransactionDate] = useState(getTodayString());
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
+  const [transactionDate, setTransactionDate] = useFormDate(amount !== '' || description !== '');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [categories, setCategories] = useState<TransactionCategory[]>([]);
@@ -180,8 +181,10 @@ export default function TransactionsTracker() {
   // ---------- Actions ----------
 
   const handleSaveTransaction = async () => {
-    if (!selectedCategory || !amount || parseFloat(amount) <= 0) {
-      alert("Please select a category and enter a valid amount.");
+    const amountValue = parseMoney(amount);
+    // Also catches 0 and an empty or unclear amount.
+    if (!selectedCategory || !amountValue) {
+      alert("Please select a category and enter a valid amount, for example 6,50.");
       return;
     }
 
@@ -191,7 +194,7 @@ export default function TransactionsTracker() {
       type: transactionType,
       category: selectedCategory,
       description: description.trim() || null,
-      amount: parseFloat(amount)
+      amount: amountValue
     };
 
     if (isDemo) {
@@ -290,20 +293,7 @@ export default function TransactionsTracker() {
               </Select>
             </Field>
             <Field label="Amount">
-              <label className="flex h-11 items-center gap-px rounded-lg border border-edge bg-app px-3 focus-within:border-ink">
-                <span className="font-mono text-muted">€</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0"
-                  placeholder="0,00"
-                  aria-label="Amount"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="min-w-0 flex-1 border-0 bg-transparent font-mono text-[15px] text-ink outline-none"
-                />
-              </label>
+              <MoneyInput label="Amount" placeholder="0,00" value={amount} onChange={setAmount} />
             </Field>
           </div>
 
@@ -466,7 +456,7 @@ function EditTransactionForm({
   const [type, setType] = useState<TransactionEntry['type']>(tx.type);
   const [date, setDate] = useState(tx.date);
   const [category, setCategory] = useState(tx.category);
-  const [amount, setAmount] = useState(tx.amount.toFixed(2));
+  const [amount, setAmount] = useState(toMoneyInput(tx.amount));
   const [description, setDescription] = useState(tx.description ?? '');
   const [saving, setSaving] = useState(false);
 
@@ -474,11 +464,10 @@ function EditTransactionForm({
   // Keep the entry's own category selectable even if it's not in the current list.
   if (type === tx.type && !options.includes(tx.category)) options.unshift(tx.category);
 
-  const amountValue = parseFloat(amount);
-  const valid = category !== '' && amountValue > 0;
+  const amountValue = parseMoney(amount);
 
   const handleSave = async () => {
-    if (!valid || saving) return;
+    if (!category || !amountValue || saving) return;
     setSaving(true);
     const fields = { type, date, category, amount: amountValue, description: description.trim() || null };
     try {
@@ -527,19 +516,7 @@ function EditTransactionForm({
           </Select>
         </Field>
         <Field label="Amount">
-          <label className="flex h-11 items-center gap-px rounded-lg border border-edge bg-surface px-3 focus-within:border-ink">
-            <span className="font-mono text-muted">€</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0"
-              aria-label="Amount"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="min-w-0 flex-1 border-0 bg-transparent font-mono text-[15px] text-ink outline-none"
-            />
-          </label>
+          <MoneyInput onPage label="Amount" value={amount} onChange={setAmount} />
         </Field>
       </div>
 
@@ -551,7 +528,7 @@ function EditTransactionForm({
         <Button onClick={onCancel} disabled={saving}>
           Back
         </Button>
-        <PrimaryButton size="md" onClick={handleSave} disabled={!valid || saving}>
+        <PrimaryButton size="md" onClick={handleSave} disabled={!category || !amountValue || saving}>
           {saving ? 'Saving…' : 'Save changes'}
         </PrimaryButton>
       </div>

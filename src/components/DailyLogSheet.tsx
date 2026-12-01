@@ -8,7 +8,7 @@ import DateSelector from './DateSelector';
 import CounterControl from './CounterControl';
 import { Card, PrimaryButton } from './ui';
 import { EGG_SWATCHES, EGG_VARIETIES, countsFromLog, countsTotal, eggVarietyLabel, emptyEggCounts } from '../utils/eggs';
-import { todayLocal } from '../utils/format';
+import { useFormDate } from '../hooks/useToday';
 import { errorMessage } from '../utils/errors';
 import { requireChanged } from '../utils/changedRows';
 
@@ -28,7 +28,6 @@ interface DailyLogSheetProps {
 export default function DailyLogSheet({ open, editingLog, onClose, onSaved }: DailyLogSheetProps) {
   const { isDemo, triggerDemoToast } = useDemo();
 
-  const [date, setDate] = useState(editingLog?.date ?? todayLocal());
   const [counts, setCounts] = useState<EggCounts>(editingLog ? countsFromLog(editingLog) : emptyEggCounts());
   const [boxesForSale, setBoxesForSale] = useState(editingLog?.boxes_for_sale ?? 0);
   const [boxesPersonal, setBoxesPersonal] = useState(editingLog?.boxes_personal ?? 0);
@@ -38,6 +37,7 @@ export default function DailyLogSheet({ open, editingLog, onClose, onSaved }: Da
   const total = countsTotal(counts);
   // Something to save: eggs collected, boxes packed or a note (any of these alone is a valid entry).
   const hasEntry = total > 0 || boxesForSale > 0 || boxesPersonal > 0 || notes.trim() !== '';
+  const [date, setDate] = useFormDate(editingLog !== null || hasEntry, editingLog?.date);
 
   const adjust = (variety: EggVariety, amount: number) =>
     setCounts((prev) => ({ ...prev, [variety]: Math.max(0, prev[variety] + amount) }));

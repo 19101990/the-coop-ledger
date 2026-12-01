@@ -31,7 +31,13 @@ export default function Sheet({ open, title, onClose, children, fullScreen = fal
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col items-center justify-end">
+    // Touches stay inside: a sideways swipe in a sheet must not switch the screen behind it.
+    <div
+      className="fixed inset-0 z-20 flex flex-col items-center justify-end"
+      onTouchStart={(e) => e.stopPropagation()}
+      onTouchEnd={(e) => e.stopPropagation()}
+      onTouchCancel={(e) => e.stopPropagation()}
+    >
       <div className="absolute inset-0 bg-ink/40" onClick={onClose} />
       <div
         role="dialog"
