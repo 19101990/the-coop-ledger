@@ -5,6 +5,7 @@ import { useRefresh } from '../context/RefreshContext';
 import { demoStore } from '../demo/demoStore';
 import EggChart from './EggChart';
 import LoadingSpinner from './LoadingSpinner';
+import LoadFailed from './LoadFailed';
 import { Card, ScopeToggle, Section, StatCard } from './ui';
 import { formatDayMonth, formatEUR, todayLocal } from '../utils/format';
 import { logTotal } from '../utils/eggs';
@@ -68,17 +69,21 @@ export default function EggsSummary({ onAdd }: { onAdd: () => void }) {
   const { isDemo } = useDemo();
   const { refreshKey } = useRefresh();
   const [data, setData] = useState<EggsData | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failedAt, setFailedAt] = useState<number | null>(null);
   const [period, setPeriod] = useState<EggPeriod>('14d');
   const today = todayLocal();
 
   useEffect(() => {
     let cancelled = false;
     loadEggsData(isDemo, today)
-      .then((d) => !cancelled && setData(d))
+      .then((d) => {
+        if (cancelled) return;
+        setData(d);
+        setFailedAt(null);
+      })
       .catch((err) => {
         console.error('Failed to load egg stats:', err);
-        if (!cancelled) setFailed(true);
+        if (!cancelled) setFailedAt(refreshKey);
       });
     return () => {
       cancelled = true;
@@ -86,7 +91,13 @@ export default function EggsSummary({ onAdd }: { onAdd: () => void }) {
   }, [isDemo, today, refreshKey]);
 
   if (!data) {
-    return <LoadingSpinner message={failed ? 'Could not load egg stats.' : 'Loading egg stats…'} size="sm" />;
+    return failedAt !== null ? (
+      <Card padded={false}>
+        <LoadFailed what="egg stats" failedAt={failedAt} />
+      </Card>
+    ) : (
+      <LoadingSpinner message="Loading egg stats…" size="sm" />
+    );
   }
 
   const eggsToday = data.dailyTotals.get(today) ?? 0;

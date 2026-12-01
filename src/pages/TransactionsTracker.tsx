@@ -5,10 +5,11 @@ import { useRefresh } from '../context/RefreshContext';
 import { demoStore } from '../demo/demoStore';
 import DateSelector from '../components/DateSelector';
 import LoadingSpinner from '../components/LoadingSpinner';
+import LoadFailed from '../components/LoadFailed';
 import type { TransactionCategory, TransactionEntry } from '../types/types';
 import PageContainer from '../components/PageContainer';
 import Sheet from '../components/Sheet';
-import { Button, Card, EmptyState, Field, PrimaryButton, Section, Segmented, Select } from '../components/ui';
+import { Button, Card, Field, PrimaryButton, Section, Segmented, Select } from '../components/ui';
 import { inputClass, inputOnPageClass } from '../components/uiStyles';
 import { formatEUR, formatFullDate, todayLocal } from '../utils/format';
 import { errorMessage } from '../utils/errors';
@@ -63,10 +64,11 @@ export default function TransactionsTracker() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [categories, setCategories] = useState<TransactionCategory[]>([]);
+  const [categoriesFailedAt, setCategoriesFailedAt] = useState<number | null>(null);
 
   // All transactions; reloaded quietly after a save or delete anywhere in the app.
   const [allRows, setAllRows] = useState<TransactionEntry[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const [failedAt, setFailedAt] = useState<number | null>(null);
   const { refreshKey, notifyDataChanged } = useRefresh();
 
   // Summary + filters
@@ -87,6 +89,7 @@ export default function TransactionsTracker() {
   const observerTarget = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const loadCategories = async () => {
       if (isDemo) {
         setCategories(demoStore.getCategories());
@@ -94,13 +97,20 @@ export default function TransactionsTracker() {
       }
       try {
         const { data, error } = await supabase.from('transaction_categories').select('*').order('name');
-        if (!error && data) setCategories(data);
+        if (error) throw error;
+        if (cancelled) return;
+        setCategories(data ?? []);
+        setCategoriesFailedAt(null);
       } catch (err) {
         console.error('Failed to load categories:', err);
+        if (!cancelled) setCategoriesFailedAt(refreshKey);
       }
     };
     loadCategories();
-  }, [isDemo]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemo, refreshKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,12 +118,12 @@ export default function TransactionsTracker() {
       .then((rows) => {
         if (!cancelled) {
           setAllRows(rows);
-          setLoadError(false);
+          setFailedAt(null);
         }
       })
       .catch((err) => {
         console.error('Failed to load transactions:', err);
-        if (!cancelled) setLoadError(true);
+        if (!cancelled) setFailedAt(refreshKey);
       });
     return () => {
       cancelled = true;
@@ -248,7 +258,7 @@ export default function TransactionsTracker() {
           value={summaryTimeframe}
           onChange={setSummaryTimeframe}
         />
-        <NetResultCard periodLabel={timeframeLabel} income={summary.income} expense={summary.expense} />
+        <NetResultCard periodLabel={timeframeLabel} totals={allRows ? summary : null} />
       </div>
 
       <Section title="Log transaction">
@@ -294,6 +304,10 @@ export default function TransactionsTracker() {
               </label>
             </Field>
           </div>
+
+          {categoriesFailedAt !== null && categories.length === 0 && (
+            <LoadFailed inline what="the categories" failedAt={categoriesFailedAt} />
+          )}
 
           <Field label="Description (optional)">
             <input
@@ -354,8 +368,9 @@ export default function TransactionsTracker() {
         </div>
 
         <Card padded={false}>
+          {failedAt !== null && <LoadFailed what="the ledger" failedAt={failedAt} stale={allRows !== null} />}
           {!allRows ? (
-            loadError ? <EmptyState>Could not load the ledger.</EmptyState> : <LoadingSpinner message="Loading ledger…" size="sm" />
+            failedAt === null && <LoadingSpinner message="Loading ledger…" size="sm" />
           ) : filtered.length === 0 ? (
             <p className="m-0 px-5 py-10 text-center text-sm text-muted">No entries match.</p>
           ) : (

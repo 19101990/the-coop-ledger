@@ -6,6 +6,7 @@ import { useRefresh } from '../context/RefreshContext';
 import { demoStore } from '../demo/demoStore';
 import PageContainer from '../components/PageContainer';
 import LoadingSpinner from '../components/LoadingSpinner';
+import LoadFailed from '../components/LoadFailed';
 import NetResultCard from '../components/NetResultCard';
 import PantrySection from '../components/PantrySection';
 import { Card, EmptyState, ScopeToggle, Section } from '../components/ui';
@@ -81,7 +82,7 @@ export default function Overview({ month, onViewLedger }: OverviewProps) {
 
   // Data is tagged with the month it belongs to, so a stale response never shows under a new month.
   const [loaded, setLoaded] = useState<{ key: string; data: OverviewData } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ key: string; at: number } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,12 +90,12 @@ export default function Overview({ month, onViewLedger }: OverviewProps) {
       .then((data) => {
         if (!cancelled) {
           setLoaded({ key: monthKey, data });
-          setError(null);
+          setFailed(null);
         }
       })
       .catch((err) => {
         console.error('Failed to load overview:', err);
-        if (!cancelled) setError('Could not load this month.');
+        if (!cancelled) setFailed({ key: monthKey, at: refreshKey });
       });
     return () => {
       cancelled = true;
@@ -104,12 +105,18 @@ export default function Overview({ month, onViewLedger }: OverviewProps) {
   }, [isDemo, monthKey, refreshKey]);
 
   const data = loaded?.key === monthKey ? loaded.data : null;
+  const failedAt = failed?.key === monthKey ? failed.at : null;
   const monthName = formatMonthLong(month);
 
   return (
     <PageContainer>
+      {failedAt !== null && (
+        <Card padded={false}>
+          <LoadFailed what={monthName} failedAt={failedAt} stale={data !== null} />
+        </Card>
+      )}
       {!data ? (
-        <LoadingSpinner message={error ?? 'Loading overview…'} size="md" />
+        failedAt === null && <LoadingSpinner message="Loading overview…" size="md" />
       ) : (
         <OverviewContent data={data} monthName={monthName} onViewLedger={onViewLedger} />
       )}
@@ -119,8 +126,8 @@ export default function Overview({ month, onViewLedger }: OverviewProps) {
           Hidden until the first month has loaded: otherwise they show first and then get pushed
           ~600px down when the cards above appear (the main layout shift on mobile PageSpeed). */}
       <div hidden={!loaded} className="flex flex-col gap-6">
-        <CategoriesSection monthTransactions={data?.transactions ?? null} monthName={monthName} />
-        <CustomersSection monthSales={data?.sales ?? null} monthName={monthName} />
+        <CategoriesSection monthTransactions={data?.transactions ?? null} monthFailedAt={failedAt} monthName={monthName} />
+        <CustomersSection monthSales={data?.sales ?? null} monthFailedAt={failedAt} monthName={monthName} />
       </div>
     </PageContainer>
   );
@@ -142,7 +149,7 @@ function OverviewContent({
 
   return (
     <>
-      <NetResultCard periodLabel={monthName} income={income} expense={expense} />
+      <NetResultCard periodLabel={monthName} totals={{ income, expense }} />
 
       <PantrySection />
 
@@ -179,15 +186,19 @@ function useAllTime<T>(load: (isDemo: boolean) => Promise<T[]>, what: string) {
   const { isDemo } = useDemo();
   const { refreshKey } = useRefresh();
   const [rows, setRows] = useState<T[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failedAt, setFailedAt] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     load(isDemo)
-      .then((r) => !cancelled && setRows(r))
+      .then((r) => {
+        if (cancelled) return;
+        setRows(r);
+        setFailedAt(null);
+      })
       .catch((err) => {
         console.error(`Failed to load all-time ${what}:`, err);
-        if (!cancelled) setFailed(true);
+        if (!cancelled) setFailedAt(refreshKey);
       });
     return () => {
       cancelled = true;
@@ -196,7 +207,7 @@ function useAllTime<T>(load: (isDemo: boolean) => Promise<T[]>, what: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDemo, refreshKey]);
 
-  return { rows, failed };
+  return { rows, failedAt };
 }
 
 // ---------- Categories ----------
@@ -211,12 +222,19 @@ async function loadAllTransactions(isDemo: boolean): Promise<CategoryTx[]> {
   return rows.map((t) => ({ ...t, amount: Number(t.amount) }));
 }
 
-function CategoriesSection({ monthTransactions, monthName }: { monthTransactions: CategoryTx[] | null; monthName: string }) {
+interface CategoriesSectionProps {
+  monthTransactions: CategoryTx[] | null;
+  monthFailedAt: number | null;
+  monthName: string;
+}
+
+function CategoriesSection({ monthTransactions, monthFailedAt, monthName }: CategoriesSectionProps) {
   // Starts on the month, matching the net result card above.
   const [scope, setScope] = useState<Scope>('month');
   const allTime = useAllTime(loadAllTransactions, 'transactions');
 
   const transactions = scope === 'all' ? allTime.rows : monthTransactions;
+  const failedAt = scope === 'all' ? allTime.failedAt : monthFailedAt;
 
   // Categories that had entries in the period, grouped by type, largest first.
   const group = (type: CategoryTx['type'], label: string) => {
@@ -236,8 +254,8 @@ function CategoriesSection({ monthTransactions, monthName }: { monthTransactions
     >
       <Card padded={false}>
         {!transactions ? (
-          scope === 'all' && allTime.failed ? (
-            <EmptyState>Could not load categories.</EmptyState>
+          failedAt !== null ? (
+            <LoadFailed what="categories" failedAt={failedAt} />
           ) : (
             <LoadingSpinner message="Loading categories…" size="sm" />
           )
@@ -305,13 +323,20 @@ function summariseCustomers(sales: OverviewSale[]) {
   return Object.values(map).sort((a, b) => b.spent - a.spent || b.eggs - a.eggs);
 }
 
-function CustomersSection({ monthSales, monthName }: { monthSales: OverviewSale[] | null; monthName: string }) {
+interface CustomersSectionProps {
+  monthSales: OverviewSale[] | null;
+  monthFailedAt: number | null;
+  monthName: string;
+}
+
+function CustomersSection({ monthSales, monthFailedAt, monthName }: CustomersSectionProps) {
   // Starts on all time.
   const [scope, setScope] = useState<Scope>('all');
   const [showAll, setShowAll] = useState(false);
   const allTime = useAllTime(loadAllPaidSales, 'sales');
 
   const sales = scope === 'all' ? allTime.rows : monthSales;
+  const failedAt = scope === 'all' ? allTime.failedAt : monthFailedAt;
   const customers = sales ? summariseCustomers(sales) : [];
   const topSpend = customers[0]?.spent || 1;
   const visible = showAll ? customers : customers.slice(0, CUSTOMERS_COLLAPSED);
@@ -323,8 +348,8 @@ function CustomersSection({ monthSales, monthName }: { monthSales: OverviewSale[
     >
       <Card padded={false}>
         {!sales ? (
-          scope === 'all' && allTime.failed ? (
-            <EmptyState>Could not load customers.</EmptyState>
+          failedAt !== null ? (
+            <LoadFailed what="customers" failedAt={failedAt} />
           ) : (
             <LoadingSpinner message="Loading customers…" size="sm" />
           )

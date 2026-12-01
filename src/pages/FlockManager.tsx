@@ -5,6 +5,7 @@ import { useRefresh } from '../context/RefreshContext';
 import { demoStore } from '../demo/demoStore';
 import DateSelector from '../components/DateSelector';
 import LoadingSpinner from '../components/LoadingSpinner';
+import LoadFailed from '../components/LoadFailed';
 import type { FlockMember } from '../types/types';
 import PageContainer from '../components/PageContainer';
 import { Card, Chevron, EmptyState, Field, PrimaryButton, Section, Segmented, Select, TextButton } from '../components/ui';
@@ -15,12 +16,13 @@ import { errorMessage } from '../utils/errors';
 export default function FlockManager() {
   const getTodayString = todayLocal;
   const { isDemo, triggerDemoToast } = useDemo();
-  const { refreshKey } = useRefresh();
+  const { refreshKey, notifyDataChanged } = useRefresh();
 
   // Data State
   const [breeds, setBreeds] = useState<string[]>([]);
   const [flock, setFlock] = useState<FlockMember[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [failedAt, setFailedAt] = useState<number | null>(null);
 
   // Form State
   const [editingId, setEditingId] = useState<number | string | null>(null);
@@ -45,31 +47,39 @@ export default function FlockManager() {
 
   // Load Data
   useEffect(() => {
+    let cancelled = false;
     const fetchData = async () => {
       // 🛑 DEMO MODE — sample flock only
       if (isDemo) {
         setBreeds(demoStore.getBreeds());
         setFlock(demoStore.getFlock());
-        setIsLoading(false);
+        setLoaded(true);
         return;
       }
 
-      // `isLoading` starts true and is only cleared, so refreshes keep the current list on screen.
+      // `loaded` is only ever set, so refreshes keep the current list on screen.
       try {
         const [breedsRes, flockRes] = await Promise.all([
           supabase.from('breeds').select('name').order('name'),
           supabase.from('flock_members').select('*').order('created_at', { ascending: false })
         ]);
 
-        if (breedsRes.data) setBreeds(breedsRes.data.map(b => b.name));
-        if (flockRes.data) setFlock(flockRes.data);
+        if (breedsRes.error) throw breedsRes.error;
+        if (flockRes.error) throw flockRes.error;
+        if (cancelled) return;
+        setBreeds((breedsRes.data ?? []).map(b => b.name));
+        setFlock(flockRes.data ?? []);
+        setLoaded(true);
+        setFailedAt(null);
       } catch (err) {
         console.error('Failed to load flock data:', err);
-      } finally {
-        setIsLoading(false);
+        if (!cancelled) setFailedAt(refreshKey);
       }
     };
     fetchData();
+    return () => {
+      cancelled = true;
+    };
   }, [isDemo, refreshKey]);
 
   // Actions
@@ -176,9 +186,8 @@ export default function FlockManager() {
         triggerDemoToast('Live Mode: Bird added! 🐓');
       }
       
-      const { data } = await supabase.from('flock_members').select('*').order('created_at', { ascending: false });
-      if (data) setFlock(data);
       resetForm();
+      notifyDataChanged();
     } catch (err) {
       alert(`Save Failed: ${errorMessage(err)}`);
     } finally {
@@ -216,10 +225,9 @@ export default function FlockManager() {
       const { error } = await supabase.from('flock_members').update(payload).eq('id', archivingId);
       if (error) throw error;
       triggerDemoToast('Live Mode: Bird archived. 🗄️');
-      const { data } = await supabase.from('flock_members').select('*').order('created_at', { ascending: false });
-      if (data) setFlock(data);
       setArchivingId(null);
       setArchiveReason('');
+      notifyDataChanged();
     } catch (err) {
       alert(`Archive Failed: ${errorMessage(err)}`);
     } finally {
@@ -239,7 +247,13 @@ export default function FlockManager() {
     return acc;
   }, {} as Record<string, { Hen: number; Rooster: number }>);
 
-  if (isLoading) return <LoadingSpinner message="Loading flock data..." size="md" />;
+  const loadFailed = failedAt !== null && (
+    <Card padded={false}>
+      <LoadFailed what="the flock" failedAt={failedAt} stale={loaded} />
+    </Card>
+  );
+
+  if (!loaded) return loadFailed ? <PageContainer>{loadFailed}</PageContainer> : <LoadingSpinner message="Loading flock data..." size="md" />;
 
   const census = [
     { label: 'Active birds', n: activeBirds.length },
@@ -249,6 +263,7 @@ export default function FlockManager() {
 
   return (
     <PageContainer>
+      {loadFailed}
       <Section title="Census">
         <div className="grid grid-cols-3 rounded-xl border border-line bg-surface">
           {census.map((c, i) => (

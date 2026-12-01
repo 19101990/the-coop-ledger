@@ -4,84 +4,100 @@ import { useDemo } from '../context/DemoContext';
 import { useRefresh } from '../context/RefreshContext';
 import { demoStore } from '../demo/demoStore';
 import FormInput from './FormInput';
+import LoadFailed from './LoadFailed';
 import Sheet from './Sheet';
 import { PrimaryButton, Section } from './ui';
+import { errorMessage } from '../utils/errors';
+
+interface PantryCounts {
+  boxes_for_sale: number;
+  boxes_personal: number;
+  loose_eggs: number;
+}
+
+/** Latest pantry counts. Throws if they can't be read, so a failure never looks like an empty pantry. */
+async function loadPantry(isDemo: boolean): Promise<PantryCounts> {
+  // 🛑 DEMO MODE — sample inventory only
+  if (isDemo) return demoStore.getPantry();
+
+  const { data, error } = await supabase
+    .from('pantry_inventory')
+    .select('*')
+    .order('last_updated', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data ?? { boxes_for_sale: 0, boxes_personal: 0, loose_eggs: 0 };
+}
 
 /** Pantry stock strip with an Adjust sheet (shown on the Overview tab). */
 export default function PantrySection() {
   const { isDemo } = useDemo();
   const { refreshKey } = useRefresh();
 
-  const [boxesForSale, setBoxesForSale] = useState(0);
-  const [boxesPersonal, setBoxesPersonal] = useState(0);
-  const [looseEggs, setLooseEggs] = useState(0);
+  // Null until loaded: unknown counts show as dashes, never as 0.
+  const [counts, setCounts] = useState<PantryCounts | null>(null);
+  const [failedAt, setFailedAt] = useState<number | null>(null);
 
   const [editForSale, setEditForSale] = useState(0);
   const [editPersonal, setEditPersonal] = useState(0);
   const [editLoose, setEditLoose] = useState(0);
 
   const [isOpen, setIsOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [opening, setOpening] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const applyInventory = (data: { boxes_for_sale: number; boxes_personal: number; loose_eggs: number }) => {
-      setBoxesForSale(data.boxes_for_sale);
-      setBoxesPersonal(data.boxes_personal);
-      setLooseEggs(data.loose_eggs);
-    };
-
-    const fetchInventory = async () => {
-      // 🛑 DEMO MODE — sample inventory only
-      if (isDemo) {
-        applyInventory(demoStore.getPantry());
-        setLoading(false);
-        return;
-      }
-
-      // `loading` starts true and is only cleared, so refreshes keep the current numbers on screen.
-      try {
-        const { data, error } = await supabase
-          .from('pantry_inventory')
-          .select('*')
-          .order('last_updated', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (error) throw error;
-        if (data) applyInventory(data);
-      } catch (error) {
+    let cancelled = false;
+    loadPantry(isDemo)
+      .then((latest) => {
+        if (cancelled) return;
+        setCounts(latest);
+        setFailedAt(null);
+      })
+      .catch((error) => {
         console.error('Error fetching pantry inventory:', error);
-      } finally {
-        setLoading(false);
-      }
+        if (!cancelled) setFailedAt(refreshKey);
+      });
+    return () => {
+      cancelled = true;
     };
-
-    fetchInventory();
   }, [isDemo, refreshKey]);
 
-  // Start the Adjust form from the current stock each time it opens.
-  const openAdjust = () => {
-    setEditForSale(boxesForSale);
-    setEditPersonal(boxesPersonal);
-    setEditLoose(looseEggs);
-    setIsOpen(true);
+  // Read the stock again each time the Adjust form opens: saving replaces all three counts, so it
+  // must not start from numbers that failed to load or are out of date.
+  const openAdjust = async () => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const latest = await loadPantry(isDemo);
+      setCounts(latest);
+      setFailedAt(null);
+      setEditForSale(latest.boxes_for_sale);
+      setEditPersonal(latest.boxes_personal);
+      setEditLoose(latest.loose_eggs);
+      setIsOpen(true);
+    } catch (error) {
+      console.error('Error reading pantry before adjusting:', error);
+      alert(`The current pantry counts could not be read, so they can't be adjusted right now: ${errorMessage(error)}`);
+    } finally {
+      setOpening(false);
+    }
   };
 
   const handleSaveAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    const adjusted: PantryCounts = {
+      boxes_for_sale: Number(editForSale),
+      boxes_personal: Number(editPersonal),
+      loose_eggs: Number(editLoose)
+    };
 
     // 🛑 DEMO MODE
     if (isDemo) {
-      demoStore.setPantry({
-        boxes_for_sale: Number(editForSale),
-        boxes_personal: Number(editPersonal),
-        loose_eggs: Number(editLoose)
-      });
-      setBoxesForSale(Number(editForSale));
-      setBoxesPersonal(Number(editPersonal));
-      setLooseEggs(Number(editLoose));
+      demoStore.setPantry(adjusted);
+      setCounts(adjusted);
       setIsOpen(false);
       setSaving(false);
       return;
@@ -91,31 +107,24 @@ export default function PantrySection() {
     try {
       const { error } = await supabase
         .from('pantry_inventory')
-        .insert([
-          {
-            boxes_for_sale: Number(editForSale),
-            boxes_personal: Number(editPersonal),
-            loose_eggs: Number(editLoose)
-          }
-        ]);
+        .insert([adjusted]);
 
       if (error) throw error;
 
-      setBoxesForSale(Number(editForSale));
-      setBoxesPersonal(Number(editPersonal));
-      setLooseEggs(Number(editLoose));
+      setCounts(adjusted);
       setIsOpen(false);
     } catch (error) {
       console.error('Error saving adjustment:', error);
-      alert('Failed to update inventory.');
+      alert(`Failed to update inventory: ${errorMessage(error)}`);
     } finally {
       setSaving(false);
     }
   };
 
+  const loading = counts === null && failedAt === null;
+  const looseEggs = counts?.loose_eggs ?? 0;
   const potentialNewBoxes = Math.floor(looseEggs / 10);
   const remainingLoose = looseEggs % 10;
-
 
   const numericChange = (setter: (n: number) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
@@ -123,26 +132,27 @@ export default function PantrySection() {
   };
 
   const cells = [
-    { label: 'For sale', n: boxesForSale, unit: 'boxes' },
-    { label: 'Personal', n: boxesPersonal, unit: 'boxes' },
-    { label: 'Loose', n: looseEggs, unit: 'eggs' },
+    { label: 'For sale', n: counts?.boxes_for_sale, unit: 'boxes' },
+    { label: 'Personal', n: counts?.boxes_personal, unit: 'boxes' },
+    { label: 'Loose', n: counts?.loose_eggs, unit: 'eggs' },
   ];
 
   return (
     <>
-      {/* While loading, the same card shows dashes instead of a spinner, so the page below doesn't jump. */}
-      <Section title="Pantry" action={{ label: 'Adjust', onClick: () => !loading && openAdjust(), underline: true }}>
+      {/* While loading or after a failed load, the same card shows dashes instead of a spinner, so the page below doesn't jump. */}
+      <Section title="Pantry" action={{ label: opening ? 'Loading…' : 'Adjust', onClick: openAdjust, underline: true }}>
         <div className="grid grid-cols-3 rounded-xl border border-line bg-surface" aria-busy={loading}>
           {cells.map((c, i) => (
             <div key={c.label} className={`flex flex-col gap-1 p-3.5 ${i ? 'border-l border-line' : ''}`}>
               <span className="text-[11px] text-muted">{c.label}</span>
               <span className="flex items-baseline gap-1">
-                <span className="font-mono text-2xl font-medium tracking-[-.02em] tabular-nums">{loading ? '–' : c.n}</span>
+                <span className="font-mono text-2xl font-medium tracking-[-.02em] tabular-nums">{c.n ?? '–'}</span>
                 <span className="text-[11px] text-muted">{c.unit}</span>
               </span>
             </div>
           ))}
         </div>
+        {failedAt !== null && <LoadFailed inline what="the pantry" failedAt={failedAt} stale={counts !== null} />}
         {potentialNewBoxes > 0 && (
           <p className="m-0 px-0.5 text-right text-xs text-muted">
             Enough loose to pack {potentialNewBoxes} box{potentialNewBoxes > 1 ? 'es' : ''}
