@@ -16,7 +16,7 @@ import { errorMessage } from '../utils/errors';
 import { parseMoney, toMoneyInput } from '../utils/money';
 import { useFormDate } from '../hooks/useToday';
 import EditSaleSheet from '../components/EditSaleSheet';
-import { EGG_SALES_CATEGORY, hasIncome, saleIncomeDescription, takeFromPantry } from '../data/saleEffects';
+import { EGG_SALES_CATEGORY, hasIncome, oversellWarning, saleIncomeDescription, takeFromPantry } from '../data/saleEffects';
 
 interface SaleRow {
   id: number | string;
@@ -229,6 +229,9 @@ export default function SalesTracker() {
 
     // 🛑 DEMO MODE
     if (isDemo) {
+      const demoWarning = oversellWarning(demoStore.getPantry(), rawEggs);
+      if (demoWarning && !window.confirm(demoWarning)) return;
+
       const saleDateFinal = finalDate || getTodayString();
       demoStore.addSale({
         customer_name: selectedCustomer,
@@ -271,11 +274,12 @@ export default function SalesTracker() {
 
       if (pantryError) throw pantryError;
 
+      const stock = { boxes_for_sale: pantryData?.boxes_for_sale || 0, loose_eggs: pantryData?.loose_eggs || 0 };
+      const warning = oversellWarning(stock, rawEggs);
+      if (warning && !window.confirm(warning)) return;
+
       const currentPersonalBoxes = pantryData?.boxes_personal || 0;
-      const { newSaleBoxes, newLoose } = deductFromPantry(
-        { boxes_for_sale: pantryData?.boxes_for_sale || 0, loose_eggs: pantryData?.loose_eggs || 0 },
-        rawEggs
-      );
+      const { newSaleBoxes, newLoose } = deductFromPantry(stock, rawEggs);
 
       const { data: saleData, error: saleError } = await supabase
         .from('sales')
