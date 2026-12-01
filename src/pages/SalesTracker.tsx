@@ -47,6 +47,7 @@ export default function SalesTracker() {
   const [isManualPrice, setIsManualPrice] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Gift'>('Paid');
   const [saleDate, setSaleDate] = useState(getTodayString());
+  const [saving, setSaving] = useState(false);
 
   const [salesLog, setSalesLog] = useState<SaleEntry[]>([]);
   // Sale open in the edit sheet. The recent sales list reloads quietly after any save or delete.
@@ -197,6 +198,7 @@ export default function SalesTracker() {
   };
 
   const handleSaveSale = async () => {
+    if (saving) return;
     const rawEggs = parseInt(eggsSoldInput);
     if (!rawEggs || rawEggs <= 0) return;
     if (!selectedCustomer) {
@@ -241,6 +243,7 @@ export default function SalesTracker() {
     }
 
     // 🟢 LIVE MODE
+    setSaving(true);
     try {
       const { data: pantryData, error: pantryError } = await supabase
         .from('pantry_inventory')
@@ -272,6 +275,10 @@ export default function SalesTracker() {
 
       if (saleError) throw saleError;
 
+      // The sale is saved from here on. If a later step fails, say what's missing and still clear
+      // the form: recording the sale again would duplicate it.
+      const problems: string[] = [];
+
       const { error: updatePantryError } = await supabase
         .from('pantry_inventory')
         .insert([
@@ -282,7 +289,11 @@ export default function SalesTracker() {
           }
         ]);
 
-      if (updatePantryError) throw updatePantryError;
+      if (updatePantryError) {
+        console.error('Sale saved, but the pantry update failed:', updatePantryError);
+        problems.push(`The pantry was not updated (${errorMessage(updatePantryError)}). Check the counts and correct them with Adjust on the Overview.`);
+      }
+
       if (hasIncome(paymentStatus, finalPrice)) {
         const { error: txError } = await supabase
           .from('transactions')
@@ -297,12 +308,18 @@ export default function SalesTracker() {
           ]);
 
         if (txError) {
-          console.error('Failed to log automatic transaction:', txError.message);
+          console.error('Sale saved, but the income entry failed:', txError);
+          problems.push(`The ${formatEUR(finalPrice)} income was not added to the Ledger (${errorMessage(txError)}). Check the Ledger and add it there if it's missing.`);
         }
       }
 
       if (saleData && saleData.length > 0) {
         setSalesLog([toSaleEntry(saleData[0]), ...salesLog].slice(0, 10));
+      }
+
+      if (problems.length > 0) {
+        alert(['The sale was saved, so please don\'t record it again. But:', ...problems].join('\n\n'));
+      } else {
         triggerDemoToast('Live Mode: Sale and Pantry updated! 💰');
       }
 
@@ -312,6 +329,8 @@ export default function SalesTracker() {
     } catch (err) {
       console.error('Unexpected error tracking transaction:', err);
       alert(`Transaction Failed: ${errorMessage(err)}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -432,8 +451,8 @@ export default function SalesTracker() {
 
         <DateSelector value={saleDate} onChange={setSaleDate} label="Date of sale" />
 
-        <PrimaryButton onClick={handleSaveSale} disabled={eggsCount <= 0}>
-          {paymentStatus === 'Gift' ? 'Record gift' : `Record sale · ${formatEUR(priceValue)}`}
+        <PrimaryButton onClick={handleSaveSale} disabled={eggsCount <= 0 || saving}>
+          {saving ? 'Saving…' : paymentStatus === 'Gift' ? 'Record gift' : `Record sale · ${formatEUR(priceValue)}`}
         </PrimaryButton>
       </div>
 
