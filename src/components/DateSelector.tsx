@@ -1,25 +1,26 @@
-import { useEffect } from 'react';
-import { formatFullDate, formatWeekdayDate, todayLocal, toLocalISODate } from '../utils/format';
-import { Chevron } from './ui';
+import { formatFullDate, formatWeekdayDate, toLocalISODate } from '../utils/format';
+import { useToday } from '../hooks/useToday';
+import { Chevron, TextButton } from './ui';
 
 interface DateSelectorProps {
   value: string;
   onChange: (date: string) => void;
   label?: string;
+  /** May be left empty: shows "Not set" and a way to clear it. */
+  optional?: boolean;
 }
 
 export default function DateSelector({
   value,
   onChange,
-  label = 'Date'
+  label = 'Date',
+  optional = false
 }: DateSelectorProps) {
   // Both in local time, so "Today" and "Yesterday" agree just after midnight too.
-  const getTodayString = todayLocal;
+  const today = useToday();
   const formatDateToString = toLocalISODate;
 
   const formatDisplayDate = (dateStr: string): string => {
-    const today = getTodayString();
-
     if (dateStr === today) return 'Today';
 
     const yesterday = new Date();
@@ -33,6 +34,11 @@ export default function DateSelector({
   };
 
   const handlePreviousDay = (): void => {
+    // Nothing set yet: start from today.
+    if (!value) {
+      onChange(today);
+      return;
+    }
     const [year, month, day] = value.split('-').map(Number);
     const current = new Date(year, month - 1, day);
     current.setDate(current.getDate() - 1);
@@ -45,7 +51,6 @@ export default function DateSelector({
     const current = new Date(year, month - 1, day);
     current.setDate(current.getDate() + 1);
     const newDateStr = formatDateToString(current);
-    const today = getTodayString();
 
     if (newDateStr <= today) {
       onChange(newDateStr);
@@ -53,15 +58,8 @@ export default function DateSelector({
   };
 
   const isRightArrowDisabled = (): boolean => {
-    return value >= getTodayString();
+    return !value || value >= today;
   };
-
-  useEffect(() => {
-    if (!value) {
-      const today = getTodayString();
-      onChange(today);
-    }
-  }, []);
 
   // Grid + drawn chevron so the arrow sits exactly in the middle of the button.
   const arrowClass =
@@ -69,14 +67,17 @@ export default function DateSelector({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs text-muted">{label}</span>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-xs text-muted">{label}</span>
+        {optional && value && <TextButton className="-my-1.5" onClick={() => onChange('')}>Clear</TextButton>}
+      </div>
 
       <div className="flex items-center gap-2">
         <button type="button" onClick={handlePreviousDay} className={arrowClass} aria-label="Previous day">
           <Chevron size={20} className="rotate-90" />
         </button>
         <span className="grid h-11 flex-1 place-items-center rounded-lg border border-edge bg-surface text-sm font-medium">
-          {value ? formatDisplayDate(value) : '—'}
+          {value ? formatDisplayDate(value) : <span className="font-normal text-muted">Not set</span>}
         </span>
         <button
           type="button"

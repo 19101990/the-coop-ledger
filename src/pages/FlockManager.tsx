@@ -127,6 +127,13 @@ export default function FlockManager() {
     setNotes('');
   };
 
+  // Starts fresh, so a date or reason from another bird isn't carried over.
+  const handleArchiveClick = (bird: FlockMember) => {
+    setArchivingId(bird.id);
+    setArchiveDate(getTodayString());
+    setArchiveReason('');
+  };
+
   const handleEditClick = (bird: FlockMember) => {
     setEditingId(bird.id);
     setBreed(bird.breed);
@@ -351,7 +358,7 @@ export default function FlockManager() {
             </Field>
           </div>
 
-          <DateSelector value={hatchDate} onChange={setHatchDate} label="Hatch / purchase date (optional)" />
+          <DateSelector value={hatchDate} onChange={setHatchDate} label="Hatch / purchase date (optional)" optional />
 
           <Field label="Notes">
             <textarea rows={2} placeholder="Medical or background notes…" value={notes} onChange={(e) => setNotes(e.target.value)} className={textareaClass} />
@@ -415,7 +422,7 @@ export default function FlockManager() {
                   ) : (
                     <div className="flex justify-end gap-4">
                       <TextButton onClick={() => handleEditClick(bird)}>Edit</TextButton>
-                      <TextButton tone="danger" onClick={() => setArchivingId(bird.id)}>Archive</TextButton>
+                      <TextButton tone="danger" onClick={() => handleArchiveClick(bird)}>Archive</TextButton>
                     </div>
                   )}
                 </div>

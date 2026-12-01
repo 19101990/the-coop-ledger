@@ -4,6 +4,7 @@ import { useRefresh } from '../context/RefreshContext';
 import { supabase } from '../supabaseClient';
 import type { SaleEntry } from '../types/types';
 import DateSelector from '../components/DateSelector';
+import MoneyInput from '../components/MoneyInput';
 import LoadingSpinner from '../components/LoadingSpinner';
 import LoadFailed from '../components/LoadFailed';
 import { demoStore } from '../demo/demoStore';
@@ -12,6 +13,8 @@ import { Card, Chevron, EmptyState, Field, PrimaryButton, Section, Segmented, Se
 import { inputClass, rowDivider } from '../components/uiStyles';
 import { formatDayMonth, formatEUR, todayLocal } from '../utils/format';
 import { errorMessage } from '../utils/errors';
+import { parseMoney, toMoneyInput } from '../utils/money';
+import { useFormDate } from '../hooks/useToday';
 import EditSaleSheet from '../components/EditSaleSheet';
 import { EGG_SALES_CATEGORY, hasIncome, saleIncomeDescription, takeFromPantry } from '../data/saleEffects';
 
@@ -50,7 +53,7 @@ export default function SalesTracker() {
   const [priceOverride, setPriceOverride] = useState('');
   const [isManualPrice, setIsManualPrice] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Gift'>('Paid');
-  const [saleDate, setSaleDate] = useState(getTodayString());
+  const [saleDate, setSaleDate] = useFormDate(eggsSoldInput !== '' || isManualPrice);
   const [saving, setSaving] = useState(false);
 
   const [salesLog, setSalesLog] = useState<SaleEntry[]>([]);
@@ -103,7 +106,9 @@ export default function SalesTracker() {
 
   // Price field: free for gifts, the typed amount once edited by hand, otherwise €0,50 per egg.
   const priceInput =
-    paymentStatus === 'Gift' ? '0.00' : isManualPrice ? priceOverride : ((parseInt(eggsSoldInput) || 0) * 0.5).toFixed(2);
+    paymentStatus === 'Gift' ? '0,00' : isManualPrice ? priceOverride : toMoneyInput((parseInt(eggsSoldInput) || 0) * 0.5);
+  // Null when the price is missing or unclear; the sale can't be saved then.
+  const priceValue = parseMoney(priceInput);
 
   const changePaymentStatus = (status: 'Paid' | 'Gift') => {
     setPaymentStatus(status);
@@ -212,14 +217,14 @@ export default function SalesTracker() {
   const handleSaveSale = async () => {
     if (saving) return;
     const rawEggs = parseInt(eggsSoldInput);
-    if (!rawEggs || rawEggs <= 0) return;
+    if (!rawEggs || rawEggs <= 0 || priceValue === null) return;
     if (!selectedCustomer) {
       alert('Please pick a customer profile before checking out.');
       return;
     }
 
     const finalDate = saleDate;
-    const finalPrice = parseFloat(priceInput) || 0;
+    const finalPrice = priceValue;
     const calculatedBoxes = rawEggs / 10;
 
     // 🛑 DEMO MODE
@@ -347,10 +352,9 @@ export default function SalesTracker() {
   };
 
   const eggsCount = parseInt(eggsSoldInput) || 0;
-  const priceValue = parseFloat(priceInput) || 0;
   const newCustomerName = newCustomerInput.trim();
   const canAddCustomer = newCustomerName !== '' && !customers.includes(newCustomerName);
-  const priceHint = paymentStatus === 'Gift' ? 'gift' : isManualPrice ? 'custom' : `${formatEUR(0.5)} / egg`;
+  const priceHint = paymentStatus === 'Gift' ? 'gift' : priceValue === null ? 'e.g. 6,50' : isManualPrice ? 'custom' : `${formatEUR(0.5)} / egg`;
 
   return (
     <PageContainer>
@@ -438,34 +442,22 @@ export default function SalesTracker() {
             />
           </Field>
           <Field label={`Price · ${priceHint}`}>
-            <label
-              className={`flex h-11 items-center gap-px rounded-lg border border-edge bg-app px-3 focus-within:border-ink ${
-                paymentStatus === 'Gift' ? 'opacity-50' : ''
-              }`}
-            >
-              <span className="font-mono text-muted">€</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                aria-label="Price"
-                disabled={paymentStatus === 'Gift'}
-                value={priceInput}
-                onChange={(e) => {
-                  setPriceOverride(e.target.value);
-                  setIsManualPrice(true);
-                }}
-                className="min-w-0 flex-1 border-0 bg-transparent font-mono text-[15px] text-ink outline-none"
-              />
-            </label>
+            <MoneyInput
+              label="Price"
+              disabled={paymentStatus === 'Gift'}
+              value={priceInput}
+              onChange={(text) => {
+                setPriceOverride(text);
+                setIsManualPrice(true);
+              }}
+            />
           </Field>
         </div>
 
         <DateSelector value={saleDate} onChange={setSaleDate} label="Date of sale" />
 
-        <PrimaryButton onClick={handleSaveSale} disabled={eggsCount <= 0 || saving}>
-          {saving ? 'Saving…' : paymentStatus === 'Gift' ? 'Record gift' : `Record sale · ${formatEUR(priceValue)}`}
+        <PrimaryButton onClick={handleSaveSale} disabled={eggsCount <= 0 || priceValue === null || saving}>
+          {saving ? 'Saving…' : paymentStatus === 'Gift' ? 'Record gift' : priceValue === null ? 'Enter a price' : `Record sale · ${formatEUR(priceValue)}`}
         </PrimaryButton>
       </div>
 

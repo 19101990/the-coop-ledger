@@ -3,9 +3,11 @@ import type { SaleEntry } from '../types/types';
 import { useDemo } from '../context/DemoContext';
 import Sheet from './Sheet';
 import DateSelector from './DateSelector';
+import MoneyInput from './MoneyInput';
 import { Button, Field, PrimaryButton, Segmented, Select } from './ui';
-import { formatEUR } from '../utils/format';
+import { formatEUR, todayLocal } from '../utils/format';
 import { errorMessage } from '../utils/errors';
+import { parseMoney, toMoneyInput } from '../utils/money';
 import { deleteSale, updateSale, type SaleChangeResult } from '../data/saleEffects';
 
 const PRICE_PER_EGG = 0.5;
@@ -28,14 +30,15 @@ export default function EditSaleSheet({ sale, customers, onClose, onChanged }: E
   const [customer, setCustomer] = useState(sale?.customerName ?? '');
   const [eggs, setEggs] = useState(String(sale?.amountBoxes ?? ''));
   const [status, setStatus] = useState<SaleEntry['status']>(sale?.status ?? 'Paid');
-  const [price, setPrice] = useState(sale ? sale.price.toFixed(2) : '');
-  const [date, setDate] = useState(sale?.date ?? '');
+  const [price, setPrice] = useState(sale ? toMoneyInput(sale.price) : '');
+  const [date, setDate] = useState(sale?.date || todayLocal());
   const [busy, setBusy] = useState(false);
 
   if (!sale) return null;
 
   const eggCount = parseInt(eggs) || 0;
-  const priceValue = status === 'Gift' ? 0 : parseFloat(price) || 0;
+  // Null when the price is missing or unclear; the sale can't be saved then.
+  const priceValue = status === 'Gift' ? 0 : parseMoney(price);
   // Keep the sale's own customer selectable even if they're no longer in the active list.
   const customerOptions = customers.includes(sale.customerName) ? customers : [sale.customerName, ...customers];
 
@@ -49,7 +52,7 @@ export default function EditSaleSheet({ sale, customers, onClose, onChanged }: E
   };
 
   const handleSave = async () => {
-    if (eggCount <= 0 || !customer || busy) return;
+    if (eggCount <= 0 || !customer || priceValue === null || busy) return;
     setBusy(true);
     try {
       const result = await updateSale(isDemo, sale, { customerName: customer, eggs: eggCount, price: priceValue, status, date });
@@ -107,29 +110,18 @@ export default function EditSaleSheet({ sale, customers, onClose, onChanged }: E
               onChange={(v) => {
                 setStatus(v);
                 // Back to paid from a gift: start from the usual price per egg.
-                if (v === 'Paid' && !(parseFloat(price) > 0)) setPrice((eggCount * PRICE_PER_EGG).toFixed(2));
+                if (v === 'Paid' && !parseMoney(price)) setPrice(toMoneyInput(eggCount * PRICE_PER_EGG));
               }}
             />
           </Field>
-          <Field label={status === 'Gift' ? 'Price · gift' : 'Price'}>
-            <label
-              className={`flex h-11 items-center gap-px rounded-lg border border-edge bg-surface px-3 focus-within:border-ink ${
-                status === 'Gift' ? 'opacity-50' : ''
-              }`}
-            >
-              <span className="font-mono text-muted">€</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                aria-label="Price"
-                disabled={status === 'Gift'}
-                value={status === 'Gift' ? '0.00' : price}
-                onChange={(e) => setPrice(e.target.value)}
-                className="min-w-0 flex-1 border-0 bg-transparent font-mono text-[15px] text-ink outline-none"
-              />
-            </label>
+          <Field label={status === 'Gift' ? 'Price · gift' : priceValue === null ? 'Price · e.g. 6,50' : 'Price'}>
+            <MoneyInput
+              onPage
+              label="Price"
+              disabled={status === 'Gift'}
+              value={status === 'Gift' ? '0,00' : price}
+              onChange={setPrice}
+            />
           </Field>
         </div>
 
@@ -139,8 +131,8 @@ export default function EditSaleSheet({ sale, customers, onClose, onChanged }: E
           <Button variant="danger" onClick={handleDelete} disabled={busy}>
             Delete sale
           </Button>
-          <PrimaryButton size="md" onClick={handleSave} disabled={eggCount <= 0 || busy}>
-            {busy ? 'Saving…' : status === 'Gift' ? 'Save gift' : `Save · ${formatEUR(priceValue)}`}
+          <PrimaryButton size="md" onClick={handleSave} disabled={eggCount <= 0 || priceValue === null || busy}>
+            {busy ? 'Saving…' : status === 'Gift' ? 'Save gift' : priceValue === null ? 'Enter a price' : `Save · ${formatEUR(priceValue)}`}
           </PrimaryButton>
         </div>
       </div>
