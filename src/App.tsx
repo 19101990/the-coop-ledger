@@ -4,6 +4,10 @@ import { SWIPE_TABS, TAB_TITLES } from './components/navigationConfig';
 import { useHorizontalSwipe } from './hooks/useHorizontalSwipe';
 import DailyLogSheet from './components/DailyLogSheet';
 import SessionGate from './components/SessionGate';
+import ErrorBoundary from './components/ErrorBoundary';
+import CrashNotice from './components/CrashNotice';
+import Sheet from './components/Sheet';
+import UpdatePrompt from './components/UpdatePrompt';
 import Overview from './pages/Overview';
 import LoadingSpinner from './components/LoadingSpinner';
 
@@ -181,15 +185,24 @@ function AppContent() {
                         : undefined
                   }
                 >
-                  {/* One boundary per screen, so a screen whose code is still loading doesn't blank the others. */}
-                  <Suspense fallback={<LoadingSpinner message="Loading..." size="md" />}>
-                    {id === 'overview' && <Overview month={month} onViewLedger={() => goTo('transactions')} />}
-                    {id === 'sales' && <SalesTracker />}
-                    {id === 'eggs' && <DailyLog onAdd={() => openLogSheet()} onEdit={(log) => openLogSheet(log)} />}
-                    {id === 'transactions' && <TransactionsTracker />}
-                    {id === 'flock' && <FlockManager />}
-                    {id === 'reports' && <Reports />}
-                  </Suspense>
+                  {/* One boundary of each kind per screen, so a screen that crashed or is still loading doesn't blank the others. */}
+                  <ErrorBoundary
+                    fallback={(retry) => (
+                      <CrashNotice
+                        message={`${TAB_TITLES[id]} ran into a problem. The other screens still work, but reloading clears anything not saved on them.`}
+                        onRetry={retry}
+                      />
+                    )}
+                  >
+                    <Suspense fallback={<LoadingSpinner message="Loading..." size="md" />}>
+                      {id === 'overview' && <Overview month={month} onViewLedger={() => goTo('transactions')} />}
+                      {id === 'sales' && <SalesTracker />}
+                      {id === 'eggs' && <DailyLog onAdd={() => openLogSheet()} onEdit={(log) => openLogSheet(log)} />}
+                      {id === 'transactions' && <TransactionsTracker />}
+                      {id === 'flock' && <FlockManager />}
+                      {id === 'reports' && <Reports />}
+                    </Suspense>
+                  </ErrorBoundary>
                 </div>
               );
             })}
@@ -200,17 +213,27 @@ function AppContent() {
       <BottomNav activeTab={activeTab} setActiveTab={goTo} onAdd={() => openLogSheet()} />
 
       {authReady && (
-        <DailyLogSheet
+        <ErrorBoundary
           key={`log-sheet-${owner}-${logSheet.key}`}
-          open={logSheetOpen}
-          editingLog={logSheetOpen ? logSheet.editing : null}
-          onClose={closeLogSheet}
-          onSaved={() => {
-            closeLogSheet();
-            notifyDataChanged();
-          }}
-        />
+          fallback={() => (
+            <Sheet open={logSheetOpen} title="Something went wrong" onClose={closeLogSheet}>
+              <CrashNotice message="The daily log form ran into a problem. Close it and check the egg history before entering the log again, in case it was saved." />
+            </Sheet>
+          )}
+        >
+          <DailyLogSheet
+            open={logSheetOpen}
+            editingLog={logSheetOpen ? logSheet.editing : null}
+            onClose={closeLogSheet}
+            onSaved={() => {
+              closeLogSheet();
+              notifyDataChanged();
+            }}
+          />
+        </ErrorBoundary>
       )}
+
+      <UpdatePrompt />
 
       <MoreMenu open={isMenuOpen} onClose={closeMenu} activeTab={activeTab} setActiveTab={goTo} />
     </div>

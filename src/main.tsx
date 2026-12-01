@@ -5,13 +5,29 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './index.css'
+// Registers for app updates. Before App, so updates still arrive if App can't start.
+import './pwa'
 import App from './App.tsx'
-import { registerSW } from 'virtual:pwa-register'
-
-registerSW({ immediate: true })
+import CrashNotice, { CrashScreen } from './components/CrashNotice'
+import ErrorBoundary from './components/ErrorBoundary'
+import { configProblem } from './supabaseClient'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {configProblem ? (
+      <CrashScreen title="The app isn’t set up">
+        <CrashNotice message={`${configProblem} Add it to the app’s environment settings and deploy again.`} />
+      </CrashScreen>
+    ) : (
+      <ErrorBoundary
+        fallback={() => (
+          <CrashScreen title="Something went wrong">
+            <CrashNotice message="The app ran into a problem. Records you already saved are not affected, but anything you were typing is lost." />
+          </CrashScreen>
+        )}
+      >
+        <App />
+      </ErrorBoundary>
+    )}
   </StrictMode>,
 )

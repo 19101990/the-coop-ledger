@@ -38,7 +38,8 @@ export default defineConfig({
     tailwindcss(),
     preloadFonts(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // A new version waits until the user agrees (see src/pwa.ts); 'autoUpdate' reloads in the middle of a form.
+      registerType: 'prompt',
       devOptions: {
         enabled: true
       },
