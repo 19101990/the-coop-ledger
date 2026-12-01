@@ -5,6 +5,7 @@ import { useDemo } from '../context/DemoContext';
 import { useRefresh } from '../context/RefreshContext';
 import { demoStore } from '../demo/demoStore';
 import LoadingSpinner from '../components/LoadingSpinner';
+import LoadFailed from '../components/LoadFailed';
 import PageContainer from '../components/PageContainer';
 import EggsSummary from '../components/EggsSummary';
 import { Button, Card, Chevron, EmptyState, Section } from '../components/ui';
@@ -17,21 +18,20 @@ const boxes = (n: number) => (n === 1 ? 'box' : 'boxes');
 
 const ITEMS_PER_PAGE = 10;
 
-/** History rows, newest first: sample data in demo, Supabase when signed in. Null if loading failed. */
-async function loadLogs(isDemo: boolean, fromIndex: number, toIndex: number): Promise<DBLogEntry[] | null> {
+/** History rows, newest first: sample data in demo, Supabase when signed in. Throws if loading fails. */
+async function loadLogs(isDemo: boolean, fromIndex: number, toIndex: number): Promise<DBLogEntry[]> {
   if (isDemo) return demoStore.getDailyLogs(fromIndex, toIndex);
 
   const { data, error } = await supabase
     .from('daily_log')
     .select('*')
     .order('date', { ascending: false })
+    // Several logs can share a date; without this their order could differ between pages.
+    .order('id', { ascending: false })
     .range(fromIndex, toIndex);
 
-  if (error) {
-    console.error('Error loading history logs:', error.message);
-    return null;
-  }
-  return data;
+  if (error) throw error;
+  return data ?? [];
 }
 
 interface DailyLogProps {
@@ -44,38 +44,50 @@ interface DailyLogProps {
 /** Eggs tab: today's count, laying chart and the history of daily log entries. */
 export default function DailyLog({ onAdd, onEdit }: DailyLogProps) {
   const [logsSummary, setLogsSummary] = useState<DBLogEntry[]>([]);
-  const [page, setPage] = useState(0);
+  // Next rows to load, starting after the ones already shown. A new object each time, so asking again
+  // for the same rows (after a failure) loads them again.
+  const [request, setRequest] = useState({ from: 0 });
   const [hasMore, setHasMore] = useState(true);
-  // Starts true: page 0 loads on mount. Set again by the scroll observer before asking for the next page.
+  // Starts true: the first rows load on mount. Set again by the scroll observer before asking for more.
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
+  const [failedAt, setFailedAt] = useState<number | null>(null);
 
   const { isDemo, triggerDemoToast } = useDemo();
   const { refreshKey, notifyDataChanged } = useRefresh();
 
   const observerTarget = useRef<HTMLDivElement | null>(null);
 
+  const currentRefreshKey = useRef(refreshKey);
   useEffect(() => {
-    const fromIndex = page * ITEMS_PER_PAGE;
+    currentRefreshKey.current = refreshKey;
+  }, [refreshKey]);
+
+  useEffect(() => {
+    const { from } = request;
     let cancelled = false;
-    loadLogs(isDemo, fromIndex, fromIndex + ITEMS_PER_PAGE - 1)
+    loadLogs(isDemo, from, from + ITEMS_PER_PAGE - 1)
       .then((data) => {
-        if (cancelled || !data) return;
+        if (cancelled) return;
         // The first page always replaces the list. Appending it could show every entry
         // twice when the initial load runs more than once (React dev mode runs effects twice).
-        setLogsSummary((prev) => (page === 0 ? data : [...prev, ...data]));
+        setLogsSummary((prev) => (from === 0 ? data : [...prev, ...data]));
         setHasMore(data.length === ITEMS_PER_PAGE);
+        setFailedAt(null);
       })
-      .catch((err) => console.error('Error loading log history:', err))
+      .catch((err) => {
+        console.error('Error loading log history:', err);
+        if (!cancelled) setFailedAt(currentRefreshKey.current);
+      })
       .finally(() => {
         if (!cancelled) setIsLoadingHistory(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [page, isDemo]);
+  }, [request, isDemo]);
 
   // Quiet refresh: reload as many rows as are already shown and swap them in place, so the list
-  // doesn't flash or shrink. Same row count keeps the next "load more" page lined up.
+  // doesn't flash or shrink. Also what Retry runs after a failed load.
   const lastRefreshKey = useRef(refreshKey);
   useEffect(() => {
     if (lastRefreshKey.current === refreshKey) return;
@@ -85,11 +97,15 @@ export default function DailyLog({ onAdd, onEdit }: DailyLogProps) {
     let cancelled = false;
     loadLogs(isDemo, 0, count - 1)
       .then((data) => {
-        if (cancelled || !data) return;
+        if (cancelled) return;
         setLogsSummary(data);
         setHasMore(data.length === count);
+        setFailedAt(null);
       })
-      .catch((err) => console.error('Error refreshing log history:', err));
+      .catch((err) => {
+        console.error('Error refreshing log history:', err);
+        if (!cancelled) setFailedAt(refreshKey);
+      });
     return () => {
       cancelled = true;
     };
@@ -101,9 +117,9 @@ export default function DailyLog({ onAdd, onEdit }: DailyLogProps) {
     const currentElement = observerTarget.current;
     const observer = new IntersectionObserver(
       entries => {
-        if (entries[0].isIntersecting && hasMore && !isLoadingHistory) {
+        if (entries[0].isIntersecting && hasMore && !isLoadingHistory && failedAt === null) {
           setIsLoadingHistory(true);
-          setPage(prevPage => prevPage + 1);
+          setRequest({ from: logsSummary.length });
         }
       },
       { threshold: 1.0 }
@@ -113,7 +129,7 @@ export default function DailyLog({ onAdd, onEdit }: DailyLogProps) {
     return () => {
       if (currentElement) observer.unobserve(currentElement);
     };
-  }, [hasMore, isLoadingHistory]);
+  }, [hasMore, isLoadingHistory, failedAt, logsSummary.length]);
 
   const handleDeleteLog = async (id: number) => {
     if (!window.confirm('Are you sure you want to delete this daily log entry?')) return;
@@ -147,7 +163,7 @@ export default function DailyLog({ onAdd, onEdit }: DailyLogProps) {
 
       <Section title="History">
         <Card padded={false}>
-          {logsSummary.length === 0 && !isLoadingHistory ? (
+          {logsSummary.length === 0 && !isLoadingHistory && failedAt === null ? (
             <EmptyState>No logs yet. Tap + to log today's eggs.</EmptyState>
           ) : (
             logsSummary.map((log) => {
@@ -208,11 +224,15 @@ export default function DailyLog({ onAdd, onEdit }: DailyLogProps) {
             })
           )}
 
-          {hasMore && (
+          {failedAt !== null ? (
+            <div className={rowDivider}>
+              <LoadFailed what="the egg history" failedAt={failedAt} stale={logsSummary.length > 0} />
+            </div>
+          ) : hasMore ? (
             <div ref={observerTarget} className={rowDivider}>
               <LoadingSpinner message="Loading more…" size="sm" />
             </div>
-          )}
+          ) : null}
         </Card>
       </Section>
     </PageContainer>

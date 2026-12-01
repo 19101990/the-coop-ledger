@@ -4,6 +4,8 @@ import { useRefresh } from '../context/RefreshContext';
 import { supabase } from '../supabaseClient';
 import type { SaleEntry } from '../types/types';
 import DateSelector from '../components/DateSelector';
+import LoadingSpinner from '../components/LoadingSpinner';
+import LoadFailed from '../components/LoadFailed';
 import { demoStore } from '../demo/demoStore';
 import PageContainer from '../components/PageContainer';
 import { Card, Chevron, EmptyState, Field, PrimaryButton, Section, Segmented, Select, TextButton } from '../components/ui';
@@ -38,6 +40,8 @@ export default function SalesTracker() {
   const { isDemo, triggerDemoToast } = useDemo();
 
   const [customers, setCustomers] = useState<string[]>([]);
+  const [customersLoaded, setCustomersLoaded] = useState(false);
+  const [customersFailedAt, setCustomersFailedAt] = useState<number | null>(null);
   const [selectedCustomer, setSelectedCustomer] = useState('');
   const [newCustomerInput, setNewCustomerInput] = useState('');
   const [showAddCustomer, setShowAddCustomer] = useState(false);
@@ -50,18 +54,23 @@ export default function SalesTracker() {
   const [saving, setSaving] = useState(false);
 
   const [salesLog, setSalesLog] = useState<SaleEntry[]>([]);
+  const [salesLoaded, setSalesLoaded] = useState(false);
+  const [salesFailedAt, setSalesFailedAt] = useState<number | null>(null);
   // Sale open in the edit sheet. The recent sales list reloads quietly after any save or delete.
   const [editingSale, setEditingSale] = useState<SaleEntry | null>(null);
   const { refreshKey, notifyDataChanged } = useRefresh();
 
   useEffect(() => {
+    let cancelled = false;
     const applyCustomers = (names: string[]) => {
       setCustomers(names);
-      if (names.includes('Walk-in Customer')) {
-        setSelectedCustomer('Walk-in Customer');
-      } else if (names.length > 0) {
-        setSelectedCustomer(names[0]);
-      }
+      setCustomersLoaded(true);
+      setCustomersFailedAt(null);
+      // Refreshes keep the customer already picked in the form.
+      setSelectedCustomer((current) => {
+        if (names.includes(current)) return current;
+        return names.includes('Walk-in Customer') ? 'Walk-in Customer' : names[0] ?? '';
+      });
     };
 
     const fetchCustomers = async () => {
@@ -78,19 +87,19 @@ export default function SalesTracker() {
           .eq('is_active', true)
           .order('name', { ascending: true });
 
-        if (error) {
-          console.error('Error fetching customer options:', error.message);
-          return;
-        }
-
-        if (data) applyCustomers(data.map(c => c.name));
+        if (error) throw error;
+        if (!cancelled) applyCustomers((data ?? []).map(c => c.name));
       } catch (err) {
-        console.error('Unexpected error loading roster:', err);
+        console.error('Error loading customers:', err);
+        if (!cancelled) setCustomersFailedAt(refreshKey);
       }
     };
 
     fetchCustomers();
-  }, [isDemo]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemo, refreshKey]);
 
   // Price field: free for gifts, the typed amount once edited by hand, otherwise €0,50 per egg.
   const priceInput =
@@ -152,10 +161,12 @@ export default function SalesTracker() {
   };
 
   useEffect(() => {
+    let cancelled = false;
     const fetchRecentSales = async () => {
       // 🛑 DEMO MODE — sample sales only
       if (isDemo) {
         setSalesLog(demoStore.getRecentSales(10).map(toSaleEntry));
+        setSalesLoaded(true);
         return;
       }
 
@@ -166,20 +177,21 @@ export default function SalesTracker() {
           .order('date', { ascending: false })
           .limit(10);
 
-        if (error) {
-          console.error('Error fetching sales ledger:', error.message);
-          return;
-        }
-
-        if (data) {
-          setSalesLog(data.map(toSaleEntry));
-        }
+        if (error) throw error;
+        if (cancelled) return;
+        setSalesLog((data ?? []).map(toSaleEntry));
+        setSalesLoaded(true);
+        setSalesFailedAt(null);
       } catch (err) {
-        console.error('Unexpected error loading history:', err);
+        console.error('Error loading recent sales:', err);
+        if (!cancelled) setSalesFailedAt(refreshKey);
       }
     };
 
     fetchRecentSales();
+    return () => {
+      cancelled = true;
+    };
   }, [isDemo, refreshKey]);
 
   // Pantry stock change for a sale (shared with editing/deleting sales).
@@ -346,7 +358,7 @@ export default function SalesTracker() {
         <Field
           label="Customer"
           right={
-            <TextButton tone="ink" onClick={() => { setShowAddCustomer(!showAddCustomer); setNewCustomerInput(''); }}>
+            <TextButton tone="ink" disabled={!customersLoaded} onClick={() => { setShowAddCustomer(!showAddCustomer); setNewCustomerInput(''); }}>
               {showAddCustomer ? 'Cancel' : '+ Add customer'}
             </TextButton>
           }
@@ -377,6 +389,7 @@ export default function SalesTracker() {
               </button>
             </form>
           )}
+          {customersFailedAt !== null && !customersLoaded && <LoadFailed inline what="the customers" failedAt={customersFailedAt} />}
         </Field>
 
         <div className="flex flex-col gap-2">
@@ -458,7 +471,10 @@ export default function SalesTracker() {
 
       <Section title="Recent sales">
         <Card padded={false}>
-          {salesLog.length === 0 ? (
+          {salesFailedAt !== null && <LoadFailed what="recent sales" failedAt={salesFailedAt} stale={salesLoaded} />}
+          {!salesLoaded ? (
+            salesFailedAt === null && <LoadingSpinner message="Loading sales…" size="sm" />
+          ) : salesLog.length === 0 ? (
             <EmptyState>No sales yet.</EmptyState>
           ) : (
             salesLog.map((sale) => (

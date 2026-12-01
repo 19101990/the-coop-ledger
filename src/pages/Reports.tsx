@@ -4,6 +4,7 @@ import { useDemo } from '../context/DemoContext';
 import { useRefresh } from '../context/RefreshContext';
 import { demoStore } from '../demo/demoStore';
 import LoadingSpinner from '../components/LoadingSpinner';
+import LoadFailed from '../components/LoadFailed';
 import PageContainer from '../components/PageContainer';
 import { Card, EmptyState, Section } from '../components/ui';
 import { rowDivider } from '../components/uiStyles';
@@ -36,11 +37,13 @@ interface YearlyReportRow {
 export default function Reports() {
   const { isDemo } = useDemo();
   const { refreshKey } = useRefresh();
-  const [yearlyReport, setYearlyReport] = useState<YearlyReportRow[]>([]);
-  // Only the first load shows the spinner; refreshes keep the current table until the new one is ready.
-  const [loading, setLoading] = useState(true);
+  // Null until the first load; refreshes keep the current table until the new one is ready.
+  const [yearlyReport, setYearlyReport] = useState<YearlyReportRow[] | null>(null);
+  const [failedAt, setFailedAt] = useState<number | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+
     async function loadSourceData(): Promise<ReportSourceData> {
       // 🛑 DEMO MODE — build the report purely from sample data
       if (isDemo) {
@@ -137,15 +140,19 @@ export default function Reports() {
         const combined = [...formattedLive, ...formattedLegacy];
         const combinedSorted = combined.sort((a, b) => Number(b.year) - Number(a.year));
 
+        if (cancelled) return;
         setYearlyReport(combinedSorted);
+        setFailedAt(null);
       } catch (err) {
         console.error('Error compiling comprehensive yearly ledger report:', err);
-      } finally {
-        setLoading(false);
+        if (!cancelled) setFailedAt(refreshKey);
       }
     }
 
     buildYearlyReport();
+    return () => {
+      cancelled = true;
+    };
   }, [isDemo, refreshKey]);
 
   const nf = new Intl.NumberFormat('nl-NL', { useGrouping: false });
@@ -154,8 +161,9 @@ export default function Reports() {
     <PageContainer>
       <Section title="Yearly ledger">
         <Card padded={false}>
-          {loading ? (
-            <LoadingSpinner message="Calculating yearly totals…" size="sm" />
+          {failedAt !== null && <LoadFailed what="the yearly ledger" failedAt={failedAt} stale={yearlyReport !== null} />}
+          {yearlyReport === null ? (
+            failedAt === null && <LoadingSpinner message="Calculating yearly totals…" size="sm" />
           ) : yearlyReport.length === 0 ? (
             <EmptyState>No production records found.</EmptyState>
           ) : (
